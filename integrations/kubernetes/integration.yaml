@@ -18,6 +18,8 @@ dashboards:
     title: "Kubernetes: pods"
   - uid: telopi-kubernetes-nodes
     title: "Kubernetes: nodes"
+  - uid: telopi-kubernetes-volumes
+    title: "Kubernetes: volumes"
 alerts: alerts/kubernetes/mimir.yaml
 settings:
   - name: ENVIRONMENT
