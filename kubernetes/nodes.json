@@ -1902,7 +1902,7 @@
         "x": 0,
         "y": 44
       },
-      "description": "Pods the kubelet on each selected node runs, as it counts them.",
+      "description": "Pods in the Running phase on each selected node, as kube-state-metrics reports them.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -1913,12 +1913,11 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum by (cluster, node) (kubelet_running_pods{cluster=~\"$environment\", node=~\"$node\"})",
+          "expr": "count by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\"} * on (cluster, namespace, pod) group_left () (max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}) == 1))",
           "refId": "A",
           "legendFormat": "{{cluster}}: {{node}}",
           "instant": false,
-          "range": true,
-          "interval": "1m"
+          "range": true
         }
       ],
       "fieldConfig": {
@@ -1967,7 +1966,7 @@
         "x": 8,
         "y": 44
       },
-      "description": "Containers the kubelet on each selected node runs, as it counts them.",
+      "description": "Running containers of the pods on each selected node, as kube-state-metrics reports them.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -1978,12 +1977,11 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum by (cluster, node) (kubelet_running_containers{cluster=~\"$environment\", node=~\"$node\", container_state=\"running\"})",
+          "expr": "count by (cluster, node) ((kube_pod_container_status_running{cluster=~\"$environment\"} == 1) * on (cluster, namespace, pod) group_left (node) max by (cluster, namespace, pod, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\"}))",
           "refId": "A",
           "legendFormat": "{{cluster}}: {{node}}",
           "instant": false,
-          "range": true,
-          "interval": "1m"
+          "range": true
         }
       ],
       "fieldConfig": {
