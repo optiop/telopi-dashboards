@@ -103,7 +103,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Sessions",
+      "title": "Visits",
       "description": "New visits started in this period. One browser tab is one visit, so this runs higher than the number of people.",
       "datasource": {
         "type": "loki",
@@ -366,7 +366,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Sessions from AI assistants",
+      "title": "Visits from AI assistants",
       "description": "Visits that arrived from a link in an AI assistant such as ChatGPT or Perplexity. The assistants' own crawlers do not run JavaScript and are not counted here.",
       "datasource": {
         "type": "loki",
@@ -1461,7 +1461,7 @@
       "id": 29,
       "type": "table",
       "title": "Where visitors are",
-      "description": "Sessions by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; sessions from before then are not counted here. No region, city or address is kept.",
+      "description": "Visits by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; visits from before then are not counted here. No region, city or address is kept.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -1491,8 +1491,8 @@
               "Time": true
             },
             "renameByName": {
-              "Value #A": "Sessions",
-              "Value": "Sessions",
+              "Value #A": "Visits",
+              "Value": "Visits",
               "session_attr_geo_country": "Country"
             }
           }
@@ -1502,7 +1502,7 @@
           "options": {
             "sort": [
               {
-                "field": "Sessions",
+                "field": "Visits",
                 "desc": true
               }
             ]
@@ -1520,7 +1520,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Sessions"
+              "options": "Visits"
             },
             "properties": [
               {
@@ -1542,8 +1542,8 @@
     {
       "id": 30,
       "type": "geomap",
-      "title": "Sessions by country",
-      "description": "Sessions by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; sessions from before then are not counted here. No region, city or address is kept.",
+      "title": "Visits by country",
+      "description": "Visits by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; visits from before then are not counted here. No region, city or address is kept.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -1573,8 +1573,8 @@
               "Time": true
             },
             "renameByName": {
-              "Value #A": "Sessions",
-              "Value": "Sessions",
+              "Value #A": "Visits",
+              "Value": "Visits",
               "session_attr_geo_country": "Country"
             }
           }
@@ -1613,7 +1613,7 @@
         "layers": [
           {
             "type": "markers",
-            "name": "Sessions",
+            "name": "Visits",
             "tooltip": true,
             "location": {
               "mode": "lookup",
@@ -1624,13 +1624,13 @@
               "showLegend": true,
               "style": {
                 "size": {
-                  "field": "Sessions",
+                  "field": "Visits",
                   "min": 4,
                   "max": 30,
                   "fixed": 5
                 },
                 "color": {
-                  "field": "Sessions",
+                  "field": "Visits",
                   "fixed": "blue"
                 },
                 "opacity": 0.6
