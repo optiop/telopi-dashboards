@@ -39,8 +39,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Page loads",
-      "description": "Full page loads in the selected time range.",
+      "title": "Page views",
+      "description": "Full page loads, and moves to another page without one on a site that turns on the SDK's navigation tracking (single-page apps), in the selected time range.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -57,7 +57,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__interval]))",
+          "expr": "sum(count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant",
           "instant": false,
@@ -103,8 +103,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Sessions",
-      "description": "Distinct browser sessions. A session is one browser tab: the same person in two tabs, or coming back hours later, counts as more than one.",
+      "title": "Visits",
+      "description": "New visits started in this period. One browser tab is one visit, so this runs higher than the number of people.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -121,7 +121,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "count(sum by (session_id) (count_over_time({source=\"faro\"} | logfmt | session_id!=\"\" [$__range]))) or vector(0)",
+          "expr": "sum(count_over_time({source=\"faro\"} |~ \"event_name=session_(start|extend)\" | logfmt | event_name=~\"session_start|session_extend\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -182,7 +182,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" [$__interval]))",
+          "expr": "sum(count_over_time({source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant",
           "instant": false,
@@ -366,8 +366,8 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Sessions from AI assistants",
-      "description": "Sessions that began with a link from an AI assistant such as ChatGPT or Perplexity. The assistants' own crawlers do not run JavaScript and are not counted here.",
+      "title": "Visits from AI assistants",
+      "description": "Visits that arrived from a link in an AI assistant such as ChatGPT or Perplexity. The assistants' own crawlers do not run JavaScript and are not counted here.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -384,7 +384,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "count(sum by (session_id) (count_over_time({source=\"faro\"} |= \"event_name=referrer\" | logfmt | event_name=\"referrer\" | event_data_host=~\"(.+\\\\.)?(chatgpt\\\\.com|openai\\\\.com|perplexity\\\\.ai|claude\\\\.ai|gemini\\\\.google\\\\.com|copilot\\\\.microsoft\\\\.com|you\\\\.com|phind\\\\.com|deepseek\\\\.com|meta\\\\.ai)\" [$__range]))) or vector(0)",
+          "expr": "sum(count_over_time({source=\"faro\"} |= \"event_name=referrer\" | logfmt | event_name=\"referrer\" | event_data_host=~\"(.+\\\\.)?(chatgpt\\\\.com|openai\\\\.com|perplexity\\\\.ai|claude\\\\.ai|gemini\\\\.google\\\\.com|copilot\\\\.microsoft\\\\.com|you\\\\.com|phind\\\\.com|deepseek\\\\.com|meta\\\\.ai)\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -427,8 +427,8 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Page loads over time",
-      "description": "Full page loads in each interval.",
+      "title": "Page views over time",
+      "description": "Full page loads, and moves to another page without one on a site that turns on the SDK's navigation tracking, in each interval.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -445,7 +445,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__interval]))",
+          "expr": "sum(count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" [$__interval]))",
           "refId": "A",
           "queryType": "range",
           "legendFormat": "Page loads"
@@ -1126,7 +1126,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(20, sum by (page_url) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__range])))",
+          "expr": "topk(20, sum by (page_url) (count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" | label_format page_url=`{{ if .event_data_toUrl }}{{ .event_data_toUrl }}{{ else }}{{ .page_url }}{{ end }}` [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1287,10 +1287,24 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(10, sum by (browser_name) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__range])))",
+          "expr": "topk(10, sum by (browser_name) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" | browser_name!=\"\" [$__range])))",
           "refId": "A",
           "queryType": "instant",
           "legendFormat": "{{browser_name}}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Page loads",
+              "Value": "Page loads"
+            }
+          }
         }
       ],
       "options": {
@@ -1304,11 +1318,11 @@
           ]
         },
         "reduceOptions": {
+          "values": true,
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
-          "values": false
+          "fields": ""
         }
       }
     },
@@ -1332,10 +1346,24 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(10, sum by (browser_os) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__range])))",
+          "expr": "topk(10, sum by (browser_os) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" | browser_os!=\"\" [$__range])))",
           "refId": "A",
           "queryType": "instant",
           "legendFormat": "{{browser_os}}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Page loads",
+              "Value": "Page loads"
+            }
+          }
         }
       ],
       "options": {
@@ -1349,11 +1377,11 @@
           ]
         },
         "reduceOptions": {
+          "values": true,
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
-          "values": false
+          "fields": ""
         }
       }
     },
@@ -1377,10 +1405,24 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum by (browser_mobile) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__range]))",
+          "expr": "sum by (device) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" | label_format device=`{{ if eq .browser_mobile \"true\" }}Phone or tablet{{ else }}Computer{{ end }}` [$__range]))",
           "refId": "A",
           "queryType": "instant",
-          "legendFormat": "mobile: {{browser_mobile}}"
+          "legendFormat": "{{device}}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Page loads",
+              "Value": "Page loads"
+            }
+          }
         }
       ],
       "options": {
@@ -1394,12 +1436,208 @@
           ]
         },
         "reduceOptions": {
+          "values": true,
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
-          "values": false
+          "fields": ""
         }
+      }
+    },
+    {
+      "id": 28,
+      "type": "row",
+      "title": "Where visitors are",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 43
+      },
+      "panels": []
+    },
+    {
+      "id": 29,
+      "type": "table",
+      "title": "Where visitors are",
+      "description": "Visits by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; visits from before then are not counted here. No region, city or address is kept.",
+      "datasource": {
+        "type": "loki",
+        "uid": "gaas-loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 44
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "gaas-loki"
+          },
+          "expr": "topk(50, sum by (session_attr_geo_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | session_attr_geo_country!=\"\" [$__range])))",
+          "refId": "A",
+          "queryType": "instant"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Visits",
+              "Value": "Visits",
+              "session_attr_geo_country": "Country"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Visits",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Off. Telopi turns on visitor country for a site on request.",
+          "custom": {
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Visits"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 30,
+      "type": "geomap",
+      "title": "Visits by country",
+      "description": "Visits by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; visits from before then are not counted here. No region, city or address is kept.",
+      "datasource": {
+        "type": "loki",
+        "uid": "gaas-loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 44
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "gaas-loki"
+          },
+          "expr": "topk(50, sum by (session_attr_geo_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | session_attr_geo_country!=\"\" [$__range])))",
+          "refId": "A",
+          "queryType": "instant"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Visits",
+              "Value": "Visits",
+              "session_attr_geo_country": "Country"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Off. Telopi turns on visitor country for a site on request.",
+          "unit": "short",
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "view": {
+          "id": "zero",
+          "lat": 20,
+          "lon": 0,
+          "zoom": 1,
+          "allLayers": true
+        },
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": false,
+          "showAttribution": true
+        },
+        "tooltip": {
+          "mode": "details"
+        },
+        "basemap": {
+          "type": "default",
+          "name": "Basemap"
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "Visits",
+            "tooltip": true,
+            "location": {
+              "mode": "lookup",
+              "lookup": "Country",
+              "gazetteer": "public/gazetteer/countries.json"
+            },
+            "config": {
+              "showLegend": true,
+              "style": {
+                "size": {
+                  "field": "Visits",
+                  "min": 4,
+                  "max": 30,
+                  "fixed": 5
+                },
+                "color": {
+                  "field": "Visits",
+                  "fixed": "blue"
+                },
+                "opacity": 0.6
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -1411,7 +1649,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 43
+        "y": 52
       },
       "panels": [
         {
@@ -1427,7 +1665,7 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 44
+            "y": 53
           },
           "targets": [
             {
@@ -1509,7 +1747,7 @@
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 52
+            "y": 61
           },
           "targets": [
             {
