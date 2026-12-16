@@ -36,10 +36,16 @@ jobs:
       - name: Grafana imports each dashboard
         run: python3 scripts/check.py --grafana http://localhost:3000
       - name: Each alert rule set, through promtool and Loki's ruler
+        # The scripts mount a temporary directory into a container, and the
+        # Hetzner runners' Docker sees only the runner's work folder, not /tmp.
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           docker run -d --name loki-check -p 127.0.0.1:3100:3100 -v "$PWD/scripts/loki-check.yaml:/etc/loki/check.yaml:ro" grafana/loki:3.7.7 -config.file=/etc/loki/check.yaml
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:3100/ready && break; sleep 2; done
           python3 scripts/check_alerts.py --loki http://127.0.0.1:3100 --promtool "docker run --rm -v {dir}:/rules --entrypoint promtool prom/prometheus:v3.5.0"
       # The Alloy Telopi's own stacks run; snippets should work with any recent one.
       - name: Each integration, and Alloy takes its snippet
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: python3 scripts/check_integrations.py --alloy "docker run --rm -v {dir}:/snippets grafana/alloy:v1.20.0"
