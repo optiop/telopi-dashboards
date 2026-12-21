@@ -1,7 +1,7 @@
 {
   "uid": "gaas-uptime",
   "title": "Uptime",
-  "description": "Checks of public websites from Telopi, every minute, with nothing installed on the sites.",
+  "description": "Checks of public websites from Telopi, with nothing installed on the sites.",
   "tags": [
     "telopi",
     "uptime"

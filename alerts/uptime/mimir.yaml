@@ -19,7 +19,7 @@ groups:
           severity: critical
         annotations:
           summary: "{{ $labels.instance }} is down"
-          description: "Every check of {{ $labels.instance }} ({{ $labels.company }}) has failed for at least ${down_for}."
+          description: "The checks of {{ $labels.instance }} ({{ $labels.company }}) have failed for at least ${down_for}."
       - alert: CertificateExpiresSoon
         expr: min by (company, instance) (probe_ssl_earliest_cert_expiry - time()) < ${certificate_days} * 86400
         for: 1h
