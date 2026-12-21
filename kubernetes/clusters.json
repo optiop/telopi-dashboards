@@ -135,7 +135,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum(kube_node_status_condition{cluster=~\"$environment\", condition=\"Ready\", status!=\"true\"}) or vector(0)",
+          "expr": "(sum(kube_node_status_condition{cluster=~\"$environment\", condition=\"Ready\", status!=\"true\"}) or vector(0)) and on() (count(kube_node_info{cluster=~\"$environment\"}) > 0)",
           "refId": "B",
           "legendFormat": "Not ready",
           "instant": false,
@@ -172,8 +172,12 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#4e80ee",
+                      "color": "text",
                       "value": null
+                    },
+                    {
+                      "color": "#4e80ee",
+                      "value": 0
                     }
                   ]
                 }
@@ -198,11 +202,15 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#22c55e",
+                      "color": "text",
                       "value": null
                     },
                     {
-                      "color": "#f87171",
+                      "color": "green",
+                      "value": 0
+                    },
+                    {
+                      "color": "red",
                       "value": 1
                     }
                   ]
@@ -268,7 +276,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum(kube_pod_status_phase{cluster=~\"$environment\", phase=~\"Pending|Failed|Unknown\"}) or vector(0)",
+          "expr": "(sum(kube_pod_status_phase{cluster=~\"$environment\", phase=~\"Pending|Failed|Unknown\"}) or vector(0)) and on() (count(kube_node_info{cluster=~\"$environment\"}) > 0)",
           "refId": "B",
           "legendFormat": "Not running",
           "instant": false,
@@ -305,8 +313,12 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#4e80ee",
+                      "color": "text",
                       "value": null
+                    },
+                    {
+                      "color": "#4e80ee",
+                      "value": 0
                     }
                   ]
                 }
@@ -331,11 +343,15 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#22c55e",
+                      "color": "text",
                       "value": null
                     },
                     {
-                      "color": "#fb923c",
+                      "color": "green",
+                      "value": 0
+                    },
+                    {
+                      "color": "orange",
                       "value": 1
                     }
                   ]
@@ -389,7 +405,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum(increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h])) or vector(0)",
+          "expr": "(sum(increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h])) or vector(0)) and on() (count(kube_node_info{cluster=~\"$environment\"}) > 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -403,15 +419,19 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#22c55e",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "#fb923c",
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
                 "value": 1
               },
               {
-                "color": "#f87171",
+                "color": "red",
                 "value": 10
               }
             ]
@@ -475,15 +495,19 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#22c55e",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "#fb923c",
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
                 "value": 0.8
               },
               {
-                "color": "#f87171",
+                "color": "red",
                 "value": 0.95
               }
             ]
@@ -547,15 +571,19 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#22c55e",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "#fb923c",
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
                 "value": 0.8
               },
               {
-                "color": "#f87171",
+                "color": "red",
                 "value": 0.95
               }
             ]
@@ -619,15 +647,19 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#22c55e",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "#fb923c",
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
                 "value": 0.7
               },
               {
-                "color": "#f87171",
+                "color": "red",
                 "value": 0.9
               }
             ]
@@ -756,7 +788,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#fb923c"
+                  "fixedColor": "orange"
                 }
               },
               {
@@ -785,7 +817,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#f87171"
+                  "fixedColor": "red"
                 }
               },
               {
@@ -917,7 +949,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#fb923c"
+                  "fixedColor": "orange"
                 }
               },
               {
@@ -946,7 +978,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#f87171"
+                  "fixedColor": "red"
                 }
               },
               {
@@ -1044,7 +1076,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#22c55e"
+                  "fixedColor": "green"
                 }
               }
             ]
@@ -1059,7 +1091,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#fb923c"
+                  "fixedColor": "orange"
                 }
               }
             ]
@@ -1074,7 +1106,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#f87171"
+                  "fixedColor": "red"
                 }
               }
             ]
@@ -1199,7 +1231,7 @@
               "type": "auto"
             }
           },
-          "noValue": "Nothing to look at: every container started."
+          "noValue": "No container is stuck starting, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
           {
@@ -1233,7 +1265,7 @@
                     "options": {
                       "pattern": ".+",
                       "result": {
-                        "color": "#f87171",
+                        "color": "red",
                         "index": 0
                       }
                     }
@@ -1321,7 +1353,7 @@
               "type": "auto"
             }
           },
-          "noValue": "None: no container stopped on an error."
+          "noValue": "No container stopped on an error, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
           {
@@ -1357,15 +1389,15 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#22c55e",
+                      "color": "green",
                       "value": null
                     },
                     {
-                      "color": "#fb923c",
+                      "color": "orange",
                       "value": 1
                     },
                     {
-                      "color": "#f87171",
+                      "color": "red",
                       "value": 10
                     }
                   ]
@@ -1635,15 +1667,15 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#22c55e",
+                      "color": "green",
                       "value": null
                     },
                     {
-                      "color": "#fb923c",
+                      "color": "orange",
                       "value": 1
                     },
                     {
-                      "color": "#f87171",
+                      "color": "red",
                       "value": 10
                     }
                   ]
@@ -1833,12 +1865,12 @@
                         "options": {
                           "0": {
                             "text": "Not ready",
-                            "color": "#f87171",
+                            "color": "red",
                             "index": 0
                           },
                           "1": {
                             "text": "Ready",
-                            "color": "#22c55e",
+                            "color": "green",
                             "index": 1
                           }
                         }
@@ -1897,15 +1929,15 @@
                       "mode": "absolute",
                       "steps": [
                         {
-                          "color": "#22c55e",
+                          "color": "green",
                           "value": null
                         },
                         {
-                          "color": "#fb923c",
+                          "color": "orange",
                           "value": 0.8
                         },
                         {
-                          "color": "#f87171",
+                          "color": "red",
                           "value": 0.95
                         }
                       ]
@@ -1950,15 +1982,15 @@
                       "mode": "absolute",
                       "steps": [
                         {
-                          "color": "#22c55e",
+                          "color": "green",
                           "value": null
                         },
                         {
-                          "color": "#fb923c",
+                          "color": "orange",
                           "value": 0.8
                         },
                         {
-                          "color": "#f87171",
+                          "color": "red",
                           "value": 0.95
                         }
                       ]
@@ -2123,15 +2155,15 @@
                       "mode": "absolute",
                       "steps": [
                         {
-                          "color": "#22c55e",
+                          "color": "green",
                           "value": null
                         },
                         {
-                          "color": "#fb923c",
+                          "color": "orange",
                           "value": 0.8
                         },
                         {
-                          "color": "#f87171",
+                          "color": "red",
                           "value": 0.9
                         }
                       ]
