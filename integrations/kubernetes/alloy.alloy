@@ -1,9 +1,10 @@
 // Kubernetes: kube-state-metrics, and each node's kubelet and cAdvisor, from
 // an Alloy that runs in the cluster, sent to your Telopi stack every minute,
 // and the logs of every pod's containers. Alloy reaches the kubelets and the
-// logs through the Kubernetes API, so its service account may get nodes/proxy,
-// nodes/metrics and pods/log. The password is your ingest key's, read from the
-// environment variable TELOPI_PASSWORD.
+// logs through the Kubernetes API, so its service account needs nodes/metrics
+// and pods/log, which the Grafana Alloy chart's role gives, and nodes/proxy,
+// which the telopi-alloy-kubelet ClusterRole adds. The password is your ingest
+// key's, read from the environment variable TELOPI_PASSWORD.
 
 // kube-state-metrics: pods, workloads, jobs, nodes and their requests.
 discovery.kubernetes "kubernetes_state" {
@@ -133,7 +134,14 @@ prometheus.remote_write "kubernetes" {
 }
 
 // The logs of each pod's containers, read through the Kubernetes API, so one
-// Alloy reads the whole cluster's.
+// Alloy reads the whole cluster's. They are sent as they are written, with any
+// password or personal data your apps log. To leave a namespace out, copy this
+// rule, without the slashes, into discovery.relabel "kubernetes_logs" below:
+//   rule {
+//     source_labels = ["__meta_kubernetes_namespace"]
+//     regex         = "kube-system|another-namespace"
+//     action        = "drop"
+//   }
 discovery.kubernetes "kubernetes_pods" {
   role = "pod"
 }
@@ -168,7 +176,18 @@ discovery.relabel "kubernetes_logs" {
 
 loki.source.kubernetes "kubernetes_logs" {
   targets    = discovery.relabel.kubernetes_logs.output
+  forward_to = [loki.process.kubernetes_logs.receiver]
+}
+
+// Only the last hour's lines: when Alloy starts it reads each container's log
+// from its beginning, and Loki refuses lines that are too old.
+loki.process "kubernetes_logs" {
   forward_to = [loki.write.kubernetes.receiver]
+
+  stage.drop {
+    older_than          = "1h"
+    drop_counter_reason = "too_old"
+  }
 }
 
 loki.write "kubernetes" {

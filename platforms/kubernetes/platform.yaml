@@ -40,7 +40,12 @@ steps:
           --dry-run=client -o yaml | kubectl apply -f -
       TELOPI
   - title: Write Alloy's configuration
-    text: Alloy's configuration has no secret; it goes in a ConfigMap.
+    text: >-
+      Alloy's configuration has no secret; it goes in a ConfigMap. It sends
+      the logs of every pod in every namespace, with any password or personal
+      data your apps write there, and they count towards your plan's logs. To
+      leave a namespace out, copy the rule from the comment in the code to
+      the place it names, without the slashes, before you run it.
     language: bash
     code: |
       cat > config.alloy <<'ALLOY'
@@ -70,11 +75,12 @@ steps:
         --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
   - title: Check that it arrived
     text: >-
-      Alloy should be rolled out and log no error. Within two minutes Connect
-      in the portal says Receiving data, and the Kubernetes dashboards in your
-      Grafana fill. Receiving data counts the metrics only: to see the pods'
-      logs, open Explore, pick Loki and query {cluster="production"} with your
-      cluster's name. A 401 in the log is a wrong username or password.
+      Alloy should be rolled out and log no error. Within two minutes the See
+      it arrive section, below, shows Arriving for logs and metrics, and the
+      Kubernetes dashboards in your Grafana fill. To read the pods' logs, open
+      Explore in your Grafana, pick Loki and query {cluster="production"} with
+      your environment's name. A 401 in the log is a wrong username or
+      password.
     language: bash
     code: |
       kubectl --namespace telopi rollout status deployment/alloy
