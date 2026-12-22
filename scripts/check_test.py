@@ -43,6 +43,7 @@ class CheckTest(unittest.TestCase):
             "web/no-uid.json": ({"title": "c", "panels": []}, "uid must be"),
             "web/id.json": (dashboard("d", id=7), "has an id"),
             "web/other-ds.json": (dashboard("e", "some-prometheus"), "not one every tenant has"),
+            "web/Site_2.json": (dashboard("g"), "lower-case letters"),
             "web/shared.json": (dashboard("f", "${DS_MIMIR}", __inputs=[]), "for sharing externally"),
         }
         for rel, (content, expected) in cases.items():
@@ -53,15 +54,19 @@ class CheckTest(unittest.TestCase):
                 self.assertTrue(any(expected in p for p in self.problems()), self.problems())
 
     def test_a_stat_without_data_does_not_look_healthy(self):
-        def stat(color, **defaults):
+        def stat(base, **defaults):
             return {"type": "stat", "title": "Down", "fieldConfig": {"defaults": {
-                "thresholds": {"steps": [{"color": color, "value": None}, {"color": "green", "value": 0}]}, **defaults}}}
+                "thresholds": {"steps": [{"color": base, "value": None}, {"color": "green", "value": 0}]}, **defaults}}}
         for panels, expected in (
             ([stat("text")], None),
             ([stat("text", noValue="No limit set")], None),
             ([stat("text", noValue="0")], "shows 0 when it has no data"),
             ([stat("green")], "is green when it has no data"),
             ([{"type": "row", "panels": [stat("green")]}], "is green when it has no data"),
+            ([stat("green", color={"mode": "fixed", "fixedColor": "blue"})], None),
+            ([{**stat("green"), "options": {"colorMode": "none"}}], None),
+            ([{**stat("text"), "targets": [{"expr": "count(up == 0) or vector(0)"}]}], "turns no data into 0"),
+            ([{**stat("text"), "targets": [{"expr": "(count(up == 0) or vector(0)) and on() (count(up) > 0)"}]}], None),
         ):
             with self.subTest(expected=expected):
                 self.write("a/one.json", {**dashboard("one"), "panels": panels})
@@ -74,6 +79,11 @@ class CheckTest(unittest.TestCase):
         self.write("a/one.json", dashboard("same"))
         self.write("b/two.json", dashboard("same"))
         self.assertTrue(any("is also the uid of" in p for p in self.problems()))
+
+    def test_a_file_name_is_unique(self):
+        self.write("a/one.json", dashboard("one"))
+        self.write("b/one.json", dashboard("two"))
+        self.assertTrue(any("has the same file name" in p for p in self.problems()))
 
     def test_a_uid_never_changes(self):
         git = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.root, check=True, capture_output=True)

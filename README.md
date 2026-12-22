@@ -92,6 +92,8 @@ customers have it, so add the folder and the platform's change together.
   base colour is `text` and its first real step starts at 0, so "No data" is
   never green or red; and it never shows `0` for no data. A count that may be
   0 says so in its query: `sum(<metric> == bool 0)`, not `count(<metric> == 0)`.
+  Where only `or vector(0)` will do, AND it with the source's own metric:
+  `(… or vector(0)) and on() (count(<metric>) > 0)`.
 - **Plain words.** A title says what the number means to someone who does not
   run the system; the technical name goes in the description. A stat's title
   fits a laptop: about 17 characters where it is a sixth of the width.

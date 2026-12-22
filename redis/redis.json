@@ -344,7 +344,7 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Memory used",
+      "title": "Memory limit used",
       "gridPos": {
         "h": 4,
         "w": 4,

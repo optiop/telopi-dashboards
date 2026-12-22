@@ -85,7 +85,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (company) (probe_success{company=~\"$company\"}) == 1) or vector(0)",
+          "expr": "(count(max by (company) (probe_success{company=~\"$company\"}) == 1) or vector(0)) and on() (count(probe_success{company=~\"$company\"}) > 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -152,7 +152,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (company) (probe_success{company=~\"$company\"}) == 0) or vector(0)",
+          "expr": "(count(max by (company) (probe_success{company=~\"$company\"}) == 0) or vector(0)) and on() (count(probe_success{company=~\"$company\"}) > 0)",
           "refId": "A",
           "instant": false,
           "range": true,

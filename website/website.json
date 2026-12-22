@@ -57,7 +57,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" [$__range])) or vector(0)",
+          "expr": "(sum(count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" [$__range])) or vector(0)) and on() (sum(count_over_time({source=\"faro\"}[$__range])) > 0)",
           "refId": "A",
           "queryType": "instant",
           "instant": false,
@@ -124,7 +124,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |~ \"event_name=session_(start|extend)\" | logfmt | event_name=~\"session_start|session_extend\" [$__range])) or vector(0)",
+          "expr": "(sum(count_over_time({source=\"faro\"} |~ \"event_name=session_(start|extend)\" | logfmt | event_name=~\"session_start|session_extend\" [$__range])) or vector(0)) and on() (sum(count_over_time({source=\"faro\"}[$__range])) > 0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -185,7 +185,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" [$__range])) or vector(0)",
+          "expr": "(sum(count_over_time({source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" [$__range])) or vector(0)) and on() (sum(count_over_time({source=\"faro\"}[$__range])) > 0)",
           "refId": "A",
           "queryType": "instant",
           "instant": false,
@@ -257,7 +257,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "count(sum by (page_url) (count_over_time({source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" [$__range]))) or vector(0)",
+          "expr": "(count(sum by (page_url) (count_over_time({source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" [$__range]))) or vector(0)) and on() (sum(count_over_time({source=\"faro\"}[$__range])) > 0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -399,7 +399,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |= \"event_name=referrer\" | logfmt | event_name=\"referrer\" | event_data_host=~\"(.+\\\\.)?(chatgpt\\\\.com|openai\\\\.com|perplexity\\\\.ai|claude\\\\.ai|gemini\\\\.google\\\\.com|copilot\\\\.microsoft\\\\.com|you\\\\.com|phind\\\\.com|deepseek\\\\.com|meta\\\\.ai)\" [$__range])) or vector(0)",
+          "expr": "(sum(count_over_time({source=\"faro\"} |= \"event_name=referrer\" | logfmt | event_name=\"referrer\" | event_data_host=~\"(.+\\\\.)?(chatgpt\\\\.com|openai\\\\.com|perplexity\\\\.ai|claude\\\\.ai|gemini\\\\.google\\\\.com|copilot\\\\.microsoft\\\\.com|you\\\\.com|phind\\\\.com|deepseek\\\\.com|meta\\\\.ai)\" [$__range])) or vector(0)) and on() (sum(count_over_time({source=\"faro\"}[$__range])) > 0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -950,7 +950,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum(count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" | event_data_pageLoadTime > 4000 | __error__=\"\" [$__range])) or vector(0)",
+          "expr": "(sum(count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" | event_data_pageLoadTime > 4000 | __error__=\"\" [$__range])) or vector(0)) and on() (sum(count_over_time({source=\"faro\"}[$__range])) > 0)",
           "refId": "A",
           "queryType": "instant"
         }
