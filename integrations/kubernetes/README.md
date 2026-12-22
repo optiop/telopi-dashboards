@@ -75,7 +75,7 @@ machine with `kubectl` and Helm pointed at the cluster:
    `telopi:alloy` adds it.
 
 Connect's last step, See it arrive, shows Arriving for logs and metrics
-within two minutes, and the Kubernetes dashboards fill.
+within a few minutes, and the Kubernetes dashboards fill.
 
 **If Alloy already runs in your cluster**, add the snippet above to its
 configuration instead, with `TELOPI_PASSWORD` in its environment and

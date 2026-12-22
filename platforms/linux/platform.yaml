@@ -83,7 +83,7 @@ steps:
       TELOPI
   - title: Check that it arrived
     text: >-
-      Alloy should be active and log no error. Within two minutes See it
+      Alloy should be active and log no error. Within a few minutes See it
       arrive, on Connect in the portal, shows Arriving for metrics, and the Machines
       dashboard in your Grafana fills. A 401 in the log is a wrong
       username or password.

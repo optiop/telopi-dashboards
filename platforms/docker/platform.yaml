@@ -68,7 +68,7 @@ steps:
   - title: Check that it arrived
     text: >-
       Alloy should be running and log no error (in a container it always
-      logs one about udev, which is harmless and left out). Within two
+      logs one about udev, which is harmless and left out). Within a few
       minutes See it arrive, on Connect in the portal, shows Arriving for
       metrics, and the Machines dashboard in your Grafana fills. A 401 in
       the log is a wrong username or password.

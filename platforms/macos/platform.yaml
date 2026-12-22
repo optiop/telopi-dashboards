@@ -74,7 +74,7 @@ steps:
       TELOPI
   - title: Check that it arrived
     text: >-
-      Alloy should be running and log no error. Within two minutes See it
+      Alloy should be running and log no error. Within a few minutes See it
       arrive, on Connect in the portal, shows Arriving for metrics, and the Machines
       dashboard in your Grafana fills; macOS has fewer counters than
       Linux, so some of its panels stay empty. A 401 in the log is a wrong
