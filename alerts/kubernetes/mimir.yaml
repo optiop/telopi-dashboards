@@ -19,8 +19,11 @@ groups:
   - name: kubernetes
     interval: 1m
     rules:
+      # Seen in the last 10 minutes, not now: between two restarts, up to 5
+      # minutes apart, Kubernetes shows the reason only part of the time, and
+      # each gap would start the 15 minutes again.
       - alert: PodCrashLooping
-        expr: max by (cluster, namespace, pod, container) (kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}) == 1
+        expr: max by (cluster, namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[10m])) == 1
         for: 15m
         labels:
           severity: warning
