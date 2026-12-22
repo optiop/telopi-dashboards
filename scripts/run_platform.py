@@ -44,10 +44,11 @@ NODE = ["node_uname_info", "node_cpu_seconds_total", "node_load1", "node_memory_
         "node_filesystem_avail_bytes", "node_network_receive_bytes_total"]
 KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas", "container_memory_working_set_bytes",
         "container_cpu_usage_seconds_total"]
-# A machine with systemd, sudo and nothing of Alloy's: what a fresh VM has.
+# A machine with systemd, a user that may use sudo and nothing of Alloy's: what a fresh VM has.
+ADD_USER = "RUN useradd -m customer && echo 'customer ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/customer\n"
 IMAGES = {
-    "linux-apt": "FROM ubuntu:24.04\nRUN apt-get update -q && apt-get install -yq systemd systemd-sysv sudo && rm -rf /var/lib/apt/lists/*\n",
-    "linux-rpm": "FROM amazonlinux:2023\nRUN dnf install -yq systemd sudo && dnf clean all\n",
+    "linux-apt": "FROM ubuntu:24.04\nRUN apt-get update -q && apt-get install -yq systemd systemd-sysv dbus sudo && rm -rf /var/lib/apt/lists/*\n" + ADD_USER,
+    "linux-rpm": "FROM amazonlinux:2023\nRUN dnf install -yq systemd dbus sudo shadow-utils && dnf clean all\n" + ADD_USER,
 }
 problems, received = [], []
 
@@ -171,10 +172,11 @@ class Platform:
                 continue
             # The next step starts in the folder this one ended in, as in the customer's terminal.
             script = self.dir / "step.sh"
-            script.write_text(code + f"\ncode=$?\npwd > '{self.dir}/pwd' 2>/dev/null || true\nexit $code\n", encoding="utf-8")
+            where = f"\ncode=$?\npwd > '{self.dir}/pwd'\nexit $code\n" if self.id == "docker" else ""
+            script.write_text(code + where, encoding="utf-8")
             if self.id == "linux":
-                run("docker", "cp", str(script), f"{MACHINE}:/root/step.sh")
-                rc, text = terminal(["docker", "exec", "-it", MACHINE, "bash", "/root/step.sh"], password)
+                run("docker", "cp", str(script), f"{MACHINE}:/home/customer/step.sh")
+                rc, text = terminal(["docker", "exec", "-it", "-u", "customer", MACHINE, "bash", "/home/customer/step.sh"], password)
             else:
                 rc, text = terminal(["bash", str(script)], password, cwd=str(self.cwd(cwd)))
                 cwd = self.cwd(cwd)
@@ -205,7 +207,7 @@ class Platform:
     def leaks(self):
         """The password only where it belongs, and there only for its owner."""
         if self.id == "linux":
-            inside = lambda script: run("docker", "exec", "-i", MACHINE, "bash", "-s", PASSWORD, input=script).stdout.split()
+            inside = lambda script: run("docker", "exec", "-i", MACHINE, "bash", "-s", PASSWORD, input=script, check=False).stdout.split()
             found = inside('grep -rlF -- "$1" /etc /root /home /var/log /usr/local 2>/dev/null; true')
             if found != ["/etc/default/alloy"]:
                 problem(f"the password is in {found}, not only in /etc/default/alloy")
