@@ -43,7 +43,7 @@ disk and file descriptors.
 - The environment's name, for `ENVIRONMENT`.
 
 Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy. The node shows on the dashboard within two minutes.
+restart Alloy. The node shows on the dashboard within a few minutes.
 
 ## Alerts
 

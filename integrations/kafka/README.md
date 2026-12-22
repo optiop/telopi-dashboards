@@ -65,7 +65,7 @@ integration; their request rates are not covered.
 
 Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
 restart Alloy, once per Kafka cluster. The cluster shows on the dashboard
-within two minutes.
+within a few minutes.
 
 ## Alerts
 

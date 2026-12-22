@@ -31,7 +31,7 @@ The **Machines** dashboard shows one row per machine and graphs over time.
   leave `TELOPI_ROOTFS` unset.
 
 Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy. The machine shows on the dashboard within two minutes.
+restart Alloy. The machine shows on the dashboard within a few minutes.
 
 A machine that already runs the Prometheus node exporter can be scraped
 instead: replace `prometheus.exporter.unix` with a `prometheus.scrape` of its

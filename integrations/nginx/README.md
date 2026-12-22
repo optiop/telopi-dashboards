@@ -53,7 +53,7 @@ Nginx's access log to Telopi as logs.
 - The environment's name, for `ENVIRONMENT`.
 
 Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy. Nginx shows on the dashboard within two minutes. For more
+restart Alloy. Nginx shows on the dashboard within a few minutes. For more
 servers, add each exporter's address to `targets`.
 
 ## Alerts
