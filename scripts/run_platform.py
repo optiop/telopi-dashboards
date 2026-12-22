@@ -4,7 +4,8 @@
   run_platform.py linux-apt | linux-rpm | docker | kubernetes
 
 linux-*: in a throwaway container with systemd; docker: on this machine's Docker, in a temporary
-folder; kubernetes: on the current kubectl context, which must be a kind cluster. Needs Docker and
+folder; kubernetes: on the current kubectl context, which must be a kind cluster whose nodes have the
+two labels .github/workflows/platforms.yml gives them. Needs Docker and
 PyYAML. Each step runs in bash with a terminal, where the password is typed when it asks.
 
 Four rounds, since customers mistype, change their minds and sit behind firewalls:

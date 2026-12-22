@@ -54,12 +54,17 @@ machine with `kubectl` and Helm pointed at the cluster:
 1. **The Helm charts** of kube-state-metrics (`prometheus-community`) and
    Alloy (`grafana`).
 2. **kube-state-metrics** in the namespace `telopi`:
-   `helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi`,
-   with `metricLabelsAllowlist` set to
-   `nodes=[node.kubernetes.io/instance-type,topology.kubernetes.io/region]`,
-   so that each node's server type and region arrive too (`kube_node_labels`).
-   Everything else works without it. If you installed it before without the
-   setting, run that step of Connect again.
+
+   ```bash
+   helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi \
+     --set 'metricLabelsAllowlist[0]=nodes=[node.kubernetes.io/instance-type\,topology.kubernetes.io/region]'
+   ```
+
+   The setting sends each node's server type and region too
+   (`kube_node_labels`); everything else works without it. If you installed it
+   before without the setting, run this again. If you gave the chart settings
+   of your own, add `--reset-then-reuse-values` (Helm 3.14 or later), or Helm
+   drops them.
    The snippet finds it by the label
    `app.kubernetes.io/name=kube-state-metrics` and its port named `http`, as
    the chart sets them, in any namespace.
