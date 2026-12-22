@@ -1,0 +1,47 @@
+# Runs each platform's steps as a customer does (scripts/run_platform.py), on
+# throwaway machines and a throwaway kind cluster, when what they are made of
+# changes. macOS is not here: there is no Mac runner, so it is tried by hand.
+name: Run platforms
+
+on:
+  pull_request:
+    paths:
+      - "platforms/**"
+      - "integrations/machines/alloy.alloy"
+      - "integrations/kubernetes/alloy.alloy"
+      - "scripts/run_platform.py"
+      - ".github/workflows/platforms.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: Run ${{ matrix.target }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # The runners are shared: leave some for other pull requests.
+      max-parallel: 2
+      matrix:
+        target: [linux-apt, linux-rpm, docker, kubernetes]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml==6.0.3
+      # kind, kubectl and Helm are on the runner image already.
+      - name: Start a throwaway cluster
+        if: matrix.target == 'kubernetes'
+        run: kind create cluster --wait 120s
+      - name: Run its steps
+        env:
+          # Docker on the Hetzner runners sees only the runner's work folder.
+          TMPDIR: ${{ runner.temp }}
+        run: python3 scripts/run_platform.py ${{ matrix.target }}

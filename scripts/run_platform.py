@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Runs a platform's steps for real, as a customer does, against a receiver that checks the key (README, "Platforms").
+
+  run_platform.py linux-apt | linux-rpm | docker | kubernetes
+
+linux-*: in a throwaway container with systemd; docker: on this machine's Docker, in a temporary
+folder; kubernetes: on the current kubectl context, which must be a kind cluster. Needs Docker and
+PyYAML. Each step runs in bash with a terminal, where the password is typed when it asks.
+
+Three rounds, since customers mistype and change their minds:
+  1. a wrong password: the check step must show the 401;
+  2. every step again with the right one: the check must show no error, and the data must arrive;
+  3. every step again with another environment's name: the data must arrive under that name.
+The password must never show in the terminal, and must be in no file or command it does not belong in.
+"""
+import base64
+import http.server
+import json
+import os
+import pathlib
+import pty
+import re
+import secrets
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import yaml
+
+from check_integrations import ROOT, collected_snippets
+
+USER, PASSWORD, WRONG = "c-test-a1b2c3", secrets.token_hex(16), secrets.token_hex(16)
+FIRST, SECOND = "first-env", "second-env"
+PROMETHEUS = "telopi-steps-prometheus"
+MACHINE = "telopi-steps-machine"
+NODE = ["node_uname_info", "node_cpu_seconds_total", "node_load1", "node_memory_MemAvailable_bytes",
+        "node_filesystem_avail_bytes", "node_network_receive_bytes_total"]
+KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas", "container_memory_working_set_bytes",
+        "container_cpu_usage_seconds_total"]
+# A machine with systemd, sudo and nothing of Alloy's: what a fresh VM has.
+IMAGES = {
+    "linux-apt": "FROM ubuntu:24.04\nRUN apt-get update -q && apt-get install -yq systemd systemd-sysv sudo && rm -rf /var/lib/apt/lists/*\n",
+    "linux-rpm": "FROM amazonlinux:2023\nRUN dnf install -yq systemd sudo && dnf clean all\n",
+}
+problems, received = [], []
+
+
+def problem(text):
+    print(f"PROBLEM: {text}", flush=True)
+    problems.append(text)
+
+
+def run(*cmd, check=True, **kw):
+    return subprocess.run(cmd, check=check, text=True, capture_output=True, **kw)
+
+
+class Receiver(http.server.BaseHTTPRequestHandler):
+    """The ingest address: 401 for a wrong key; metrics go to Prometheus, logs are only counted."""
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        want = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
+        if self.headers.get("Authorization") != want:
+            code = 401
+        elif self.path == "/c-test/mimir/api/v1/push":
+            keep = {k: v for k, v in self.headers.items() if k.lower().startswith(("content-", "x-prometheus"))
+                    and k.lower() != "content-length"}
+            try:
+                code = urllib.request.urlopen(
+                    urllib.request.Request("http://127.0.0.1:9099/api/v1/write", body, keep), timeout=10).status
+            except urllib.error.HTTPError as e:
+                code = e.code
+        elif self.path == "/c-test/loki/loki/api/v1/push":
+            code = 204
+        else:
+            code = 404
+        received.append((self.path, code, len(body)))
+        self.send_response(code)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def terminal(cmd, password, seconds=420, **kw):
+    """cmd in a terminal of its own, with password typed when it asks; its output."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        if kw.get("cwd"):
+            os.chdir(kw["cwd"])
+        os.execvp(cmd[0], cmd)
+    out, typed, end = b"", False, time.time() + seconds
+    while time.time() < end:
+        if not select.select([fd], [], [], 1)[0]:
+            continue
+        try:
+            got = os.read(fd, 65536)
+        except OSError:  # the terminal closed
+            break
+        if not got:
+            break
+        out += got
+        if not typed and b"Ingest key password: " in out:
+            time.sleep(0.3)
+            os.write(fd, password.encode() + b"\n")
+            typed = True
+    else:
+        os.kill(pid, signal.SIGKILL)
+        problem(f"a step did not end within {seconds} seconds")
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    text = out.decode(errors="replace").replace("\r\n", "\n")
+    if password in text:
+        problem("the password shows in the terminal")
+        text = text.replace(password, "********")
+    print("\n".join("    " + line[:300] for line in text.splitlines()[-25:]), flush=True)
+    return code, text
+
+
+def arrived(names, environment, seconds=180):
+    """Waits until each metric has come in with the environment's name, sent in the last minute."""
+    end = time.time() + seconds
+    while True:
+        missing = []
+        for name in names:
+            query = urllib.parse.quote(f'count(last_over_time({name}{{cluster="{environment}"}}[1m]))')
+            with urllib.request.urlopen(f"http://127.0.0.1:9099/api/v1/query?query={query}", timeout=10) as r:
+                if not json.load(r)["data"]["result"]:
+                    missing.append(name)
+        if not missing or time.time() > end:
+            return missing
+        time.sleep(5)
+
+
+class Platform:
+    def __init__(self, target, ingest):
+        self.target, self.id = target, target.split("-")[0]
+        doc = yaml.safe_load((ROOT / "platforms" / self.id / "platform.yaml").read_text(encoding="utf-8"))
+        snippets = collected_snippets(ROOT)
+        # As the API joins and fills them (services/internal/app/platforms.go).
+        self.snippet = "\n\n".join(snippets[c].rstrip("\n") for c in doc["collects"])
+        self.steps, self.ingest = doc["steps"], ingest
+        self.metrics = KUBE if self.id == "kubernetes" else NODE
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix="telopi-steps-"))
+
+    def fill(self, code, environment):
+        code = code.replace("${SNIPPET}", self.snippet)
+        for name, value in {"INGEST_URL": self.ingest, "USERNAME": USER, "ENVIRONMENT": environment}.items():
+            code = code.replace("${" + name + "}", value)
+        return code
+
+    def round(self, environment, password, check=True):
+        """Every step in order, in one terminal's folder; the output of the last, the check."""
+        cwd, text = self.dir, ""
+        for i, step in enumerate(self.steps, 1):
+            last = i == len(self.steps)
+            if last and not check:
+                break
+            print(f"  step {i}: {step['title']}", flush=True)
+            code = self.fill(step["code"], environment)
+            if step["language"] == "yaml":  # "Save this as compose.yaml in the same folder."
+                (cwd / "compose.yaml").write_text(code, encoding="utf-8")
+                continue
+            # The next step starts in the folder this one ended in, as in the customer's terminal.
+            script = self.dir / "step.sh"
+            script.write_text(code + f"\ncode=$?\npwd > '{self.dir}/pwd' 2>/dev/null || true\nexit $code\n", encoding="utf-8")
+            if self.id == "linux":
+                run("docker", "cp", str(script), f"{MACHINE}:/root/step.sh")
+                rc, text = terminal(["docker", "exec", "-it", MACHINE, "bash", "/root/step.sh"], password)
+            else:
+                rc, text = terminal(["bash", str(script)], password, cwd=str(self.cwd(cwd)))
+                cwd = self.cwd(cwd)
+            if rc != 0:
+                problem(f"step {i} ({step['title']}) ended with {rc}")
+        return text
+
+    def cwd(self, default):
+        file = self.dir / "pwd"
+        return pathlib.Path(file.read_text().strip()) if self.id == "docker" and file.is_file() else default
+
+    def start(self):
+        if self.id == "linux":
+            run("docker", "build", "-t", MACHINE, "-", input=IMAGES[self.target])
+            run("docker", "run", "-d", "--name", MACHINE, "--privileged", "--cgroupns=private",
+                "--tmpfs", "/run", "--tmpfs", "/tmp", MACHINE, "/sbin/init")
+            for _ in range(30):
+                state = run("docker", "exec", MACHINE, "systemctl", "is-system-running", check=False).stdout.strip()
+                if state in ("running", "degraded"):
+                    return
+                time.sleep(1)
+            raise SystemExit(f"systemd did not start in the container: {state!r}")
+        if self.id == "kubernetes":
+            context = run("kubectl", "config", "current-context").stdout.strip()
+            if not context.startswith("kind-"):
+                raise SystemExit(f"Only on a throwaway kind cluster, not {context}")
+
+    def leaks(self):
+        """The password only where it belongs, and there only for its owner."""
+        if self.id == "linux":
+            inside = lambda script: run("docker", "exec", "-i", MACHINE, "bash", "-s", PASSWORD, input=script).stdout.split()
+            found = inside('grep -rlF -- "$1" /etc /root /home /var/log /usr/local 2>/dev/null; true')
+            if found != ["/etc/default/alloy"]:
+                problem(f"the password is in {found}, not only in /etc/default/alloy")
+            if (mode := inside("stat -c %a:%U /etc/default/alloy")) != ["600:root"]:
+                problem(f"/etc/default/alloy is {mode}")
+        if self.id == "docker":
+            folder = self.cwd(self.dir)
+            found = sorted(p.name for p in folder.rglob("*") if p.is_file() and PASSWORD in p.read_text(errors="replace"))
+            if found != [".env"]:
+                problem(f"the password is in {found}, not only in .env")
+            if (mode := oct((folder / ".env").stat().st_mode & 0o777)) != "0o600":
+                problem(f".env is {mode}")
+        if self.id == "kubernetes":
+            for kind in ("configmap", "deployment", "pod"):
+                if PASSWORD in run("kubectl", "-n", "telopi", "get", kind, "-o", "yaml").stdout:
+                    problem(f"the password is in a {kind}")
+
+    def stop(self):
+        if self.id == "linux":
+            run("docker", "rm", "-f", MACHINE, check=False)
+        if self.id == "docker" and (self.cwd(self.dir) / "compose.yaml").is_file():
+            run("docker", "compose", "down", "-v", cwd=self.cwd(self.dir), check=False)
+
+
+def address():
+    """This machine's address as a container reaches it."""
+    if sys.platform == "darwin":  # Docker Desktop
+        return "host.docker.internal"
+    return run("hostname", "-I").stdout.split()[0]
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in (*IMAGES, "docker", "kubernetes"):
+        raise SystemExit(__doc__)
+    server = http.server.ThreadingHTTPServer(("", 0), Receiver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    run("docker", "rm", "-f", PROMETHEUS, check=False)
+    run("docker", "run", "-d", "--name", PROMETHEUS, "-p", "127.0.0.1:9099:9090", "prom/prometheus:v3.5.0",
+        "--config.file=/etc/prometheus/prometheus.yml", "--web.enable-remote-write-receiver")
+    platform = Platform(sys.argv[1], f"http://{address()}:{server.server_port}/c-test")
+    try:
+        platform.start()
+
+        print("Round 1: a wrong password", flush=True)
+        text = platform.round(FIRST, WRONG)
+        if "401" not in text or "No errors" in text:
+            problem("the check step does not show the 401 of a wrong password")
+
+        print("Round 2: every step again, the right password", flush=True)
+        text = platform.round(FIRST, PASSWORD)
+        if not re.search(r"^No errors in the last", text, re.M):
+            problem("the check step shows an error, or no result, with the right password")
+        if missing := arrived(platform.metrics, FIRST):
+            problem(f"did not arrive with the right password: {', '.join(missing)}")
+        logs = [size for path, code, size in received if path.endswith("/loki/api/v1/push") and code == 204]
+        if platform.id == "kubernetes" and not logs:
+            problem("no logs arrived")
+        platform.leaks()
+
+        print("Round 3: every step again, another environment's name", flush=True)
+        platform.round(SECOND, PASSWORD, check=False)
+        if missing := arrived(platform.metrics, SECOND):
+            problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
+
+        if wrong := sorted({(p, c) for p, c, _ in received if c not in (200, 204, 401)}):
+            problem(f"the receiver answered {wrong}")
+    finally:
+        platform.stop()
+        run("docker", "rm", "-f", PROMETHEUS, check=False)
+    print(f"{sys.argv[1]}: {len(problems)} problems, {len(received)} requests received")
+    for p in problems:
+        print(f"  - {p}")
+    sys.exit(bool(problems))
+
+
+if __name__ == "__main__":
+    main()
