@@ -85,12 +85,12 @@ steps:
       arrive, on Connect in the portal, shows Arriving for metrics, and the Machines
       dashboard in your Grafana fills; macOS has fewer counters than
       Linux, so some of its panels stay empty. A 401 in the log is a wrong
-      username or password; "Failed to send batch" with no 401 means Alloy
+      username or password; "Failed to send batch" with no HTTP status means Alloy
       cannot reach Telopi, often because a firewall blocks HTTPS.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking in two minutes."
-      sudo true && sleep 120 && {
+      sudo ls /usr/local/var/log/telopi-alloy.log && sleep 120 && {
         sudo launchctl print system/com.telopi.alloy | grep -E "^\s+state = "
         sudo tail -n 200 /usr/local/var/log/telopi-alloy.log | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "No errors in the last lines of the log."
       }

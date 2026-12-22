@@ -82,7 +82,7 @@ steps:
       Kubernetes dashboards in your Grafana fill. To read the pods' logs, open
       Explore in your Grafana, pick Loki and query {cluster="production"} with
       your environment's name. A 401 in the log is a wrong username or
-      password; "Failed to send batch" with no 401 means Alloy cannot reach
+      password; "Failed to send batch" with no HTTP status means Alloy cannot reach
       Telopi, often because a firewall blocks HTTPS.
     language: bash
     code: |

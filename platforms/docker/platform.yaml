@@ -76,7 +76,7 @@ steps:
       minutes See it arrive, on Connect in the portal, shows Arriving for
       metrics, and the Machines dashboard in your Grafana fills. A 401 in
       the log is a wrong username or password; "Failed to send batch" with
-      no 401 means Alloy cannot reach Telopi, often because a firewall
+      no HTTP status means Alloy cannot reach Telopi, often because a firewall
       blocks HTTPS.
     language: bash
     code: |
