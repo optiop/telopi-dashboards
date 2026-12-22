@@ -100,7 +100,7 @@ and key, and its `cluster.name` the environment's name.
 
 | Alert | Fires when | Threshold you can change |
 | --- | --- | --- |
-| PodCrashLooping | A container keeps exiting and Kubernetes waits longer before each restart, for 15 minutes | |
+| PodCrashLooping | A container keeps exiting and Kubernetes waits longer before each restart: seen again and again for 15 minutes, with no more than 10 minutes between | |
 | ImagePullBackOff | A container cannot pull its image, for 15 minutes | |
 | PodNotReady | A pod stays pending, or on a node that stopped reporting | `pod_not_ready_for`, 15 minutes |
 | DeploymentReplicasMismatch | A Deployment has fewer available pods than it wants, for 15 minutes | |
