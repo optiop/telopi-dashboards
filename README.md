@@ -29,7 +29,7 @@ data-plane release. Until then, a change here must also be made there.
 
 | Folder | Dashboards | A customer has it when |
 | --- | --- | --- |
-| [`website/`](website) | Website: page views, visits, JavaScript errors, Core Web Vitals, the slowest and most visited pages, where visitors come from, browsers and devices, and visitors' countries (only where Telopi turned that on), from the browser telemetry their sites send | their sites send browser telemetry |
+| [`website/`](website) | Website: page views, visits, JavaScript errors, Core Web Vitals, the slowest and most visited pages, where visitors come from, browsers and devices, and visitors' countries (only where Telopi turned that on, or the site sends its visitors' time zone), from the browser telemetry their sites send | their sites send browser telemetry |
 | [`uptime/`](uptime) | Uptime: which checked sites are up, their availability and response time | Telopi checks their sites |
 | [`nodes/`](nodes) | Machines: CPU, load, memory, disks and network of each machine, one row per machine and graphs over time | always: every customer's Grafana has it, and it fills once their machines send the Prometheus node exporter's metrics or Alloy's unix exporter's (Alloy's Kubernetes monitoring includes it) |
 | [`kubernetes/`](kubernetes) | Kubernetes: clusters (one row per environment: nodes, pods, restarts, CPU and memory requested and used; problems now, namespaces, nodes, volumes) and Kubernetes: workloads (each Deployment, StatefulSet and DaemonSet with the pods it wants and has, containers that cannot start or ran out of memory, CPU and memory against requests and limits, jobs), Kubernetes: pods (one pod: phase, its containers with state, last stop reason, restarts, requests and limits; CPU, memory, throttling and network over time), Kubernetes: nodes (nodes ready and under pressure, pod slots used, CPU and memory requested against used, each node's pods, the busiest pods, the kubelet), Kubernetes: volumes (each PersistentVolumeClaim: phase, capacity, used, inodes, growth per day and days until full), Kubernetes: control plane (the API server's requests, errors, latency and busiest resources; CoreDNS's requests, response codes, cache and latency) | always: every customer's Grafana has it, and it fills once a cluster sends kube-state-metrics (and, for usage, cAdvisor's and the kubelet's metrics), as Grafana's Kubernetes monitoring chart and Alloy send them |
@@ -343,7 +343,9 @@ Only a step's `code` is filled, and only with these:
   environment or the key, and the change takes effect: a step that starts
   the agent restarts one that already runs. Alloy sends once a minute, so a
   check waits before it says *No errors*, and shows no error from before the
-  last start.
+  last start. It also shows Alloy's warnings about data it could not send: a
+  blocked network logs no error. Where the log cannot be read, it does not
+  say *No errors*.
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);
   a platform it does not run, such as macOS, is tried by hand.

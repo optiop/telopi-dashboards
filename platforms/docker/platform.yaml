@@ -75,9 +75,12 @@ steps:
       logs one about udev, which is harmless and left out). Within a few
       minutes See it arrive, on Connect in the portal, shows Arriving for
       metrics, and the Machines dashboard in your Grafana fills. A 401 in
-      the log is a wrong username or password.
+      the log is a wrong username or password; "Failed to send batch" with
+      no 401 means Alloy cannot reach Telopi, often because a firewall
+      blocks HTTPS.
     language: bash
     code: |
-      echo "Alloy sends once a minute; checking in 90 seconds."
-      sleep 90
-      docker compose logs --since 5m alloy | grep -E "level=error|HTTP status 40[13]" | grep -v "udev device properties" || echo "No errors in the last five minutes."
+      echo "Alloy sends once a minute; checking in two minutes."
+      docker compose ps alloy && sleep 120 && {
+        docker compose logs --since 5m alloy | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "No errors in the last five minutes."
+      }

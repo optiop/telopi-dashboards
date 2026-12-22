@@ -7,10 +7,11 @@ linux-*: in a throwaway container with systemd; docker: on this machine's Docker
 folder; kubernetes: on the current kubectl context, which must be a kind cluster. Needs Docker and
 PyYAML. Each step runs in bash with a terminal, where the password is typed when it asks.
 
-Three rounds, since customers mistype and change their minds:
+Four rounds, since customers mistype, change their minds and sit behind firewalls:
   1. a wrong password: the check step must show the 401;
   2. every step again with the right one: the check must show no error, and the data must arrive;
-  3. every step again with another environment's name: the data must arrive under that name.
+  3. every step again with another environment's name: the data must arrive under that name;
+  4. every step again with an address nothing answers: the check must say that sending fails.
 The password must never show in the terminal, and must be in no file or command it does not belong in.
 """
 import base64
@@ -94,7 +95,7 @@ class Receiver(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def terminal(cmd, password, seconds=420, **kw):
+def terminal(cmd, password, seconds=600, **kw):
     """cmd in a terminal of its own, with password typed when it asks; its output."""
     pid, fd = pty.fork()
     if pid == 0:
@@ -210,7 +211,7 @@ class Platform:
         """The password only where it belongs, and there only for its owner."""
         if self.id == "linux":
             inside = lambda script: run("docker", "exec", "-i", MACHINE, "bash", "-s", PASSWORD, input=script, check=False).stdout.split()
-            found = inside('grep -rlF -- "$1" /etc /root /home /var/log /usr/local 2>/dev/null; true')
+            found = inside('grep -rlF -- "$1" /etc /root /home /var/log /run/log /usr/local 2>/dev/null; true')
             if found != ["/etc/default/alloy"]:
                 problem(f"the password is in {found}, not only in /etc/default/alloy")
             if (mode := inside("stat -c %a:%U /etc/default/alloy")) != ["600:root"]:
@@ -273,6 +274,12 @@ def main():
         platform.round(SECOND, PASSWORD, check=False)
         if missing := arrived(platform.metrics, SECOND):
             problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
+
+        print("Round 4: every step again, an address nothing answers", flush=True)
+        platform.ingest = f"http://{address()}:1/c-test"
+        text = platform.round(SECOND, PASSWORD)
+        if not re.search("Failed to send batch|error sending batch", text) or "No errors" in text:
+            problem("the check step does not show that Alloy cannot reach the address")
 
         if wrong := sorted({(p, c) for p, c, _ in received if c not in (200, 204, 401)}):
             problem(f"the receiver answered {wrong}")
