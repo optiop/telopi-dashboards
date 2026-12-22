@@ -143,7 +143,7 @@
         "x": 0,
         "y": 1
       },
-      "description": "Processes Alloy could scrape at the last scrape.",
+      "description": "Processes that answered at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -154,7 +154,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(min by (cluster, instance) (up{cluster=~\"$environment\", instance=~\"$instance\", job=\"integrations/jvm\"}) == 1)",
+          "expr": "sum(min by (cluster, instance) (up{cluster=~\"$environment\", instance=~\"$instance\", job=\"integrations/jvm\"}) == bool 1)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -168,15 +168,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -208,7 +211,7 @@
         "x": 4,
         "y": 1
       },
-      "description": "Processes Alloy could not scrape at the last scrape.",
+      "description": "Processes that did not answer at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -219,7 +222,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(min by (cluster, instance) (up{cluster=~\"$environment\", instance=~\"$instance\", job=\"integrations/jvm\"}) == 0)",
+          "expr": "sum(min by (cluster, instance) (up{cluster=~\"$environment\", instance=~\"$instance\", job=\"integrations/jvm\"}) == bool 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -233,8 +236,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -245,7 +252,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -270,14 +276,14 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Fullest heap",
+      "title": "Heap limit used",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 8,
         "y": 1
       },
-      "description": "The highest share of its maximum heap any selected process uses.",
+      "description": "Heap in use as a share of its maximum (-Xmx), on the fullest process.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -302,8 +308,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -318,7 +328,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -343,14 +352,14 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Most time in GC",
+      "title": "Time paused",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 12,
         "y": 1
       },
-      "description": "The highest share of time any selected process spends in garbage collection pauses. Concurrent collectors, which run beside the application, are left out.",
+      "description": "The highest share of time any selected process stands still for garbage collection. Collectors that run beside the application are left out.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -375,8 +384,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -391,7 +404,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -448,15 +460,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -481,7 +496,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Deadlocked threads",
+      "title": "Stuck threads",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -513,8 +528,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -525,7 +544,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -653,7 +671,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Heap used",
+      "title": "Heap limit used, by process",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -709,7 +727,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -775,7 +795,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -786,7 +808,7 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Non-heap",
+      "title": "Memory outside the heap",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -841,7 +863,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -865,7 +889,7 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Time in GC",
+      "title": "Time in garbage collection",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -921,7 +945,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -932,7 +958,7 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Collections",
+      "title": "Garbage collections",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -987,7 +1013,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1156,7 +1184,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1222,7 +1252,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",

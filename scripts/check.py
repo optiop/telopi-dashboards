@@ -37,6 +37,23 @@ def datasource_uids(node):
             yield from datasource_uids(value)
 
 
+def empty_looks_empty(dashboard):
+    """Stats that would show a healthy number, or a status colour, where no data has arrived yet."""
+    for panel in dashboard["panels"]:
+        if not isinstance(panel, dict):
+            continue
+        yield from empty_looks_empty({"panels": panel.get("panels") or []})  # a closed row holds its own
+        if panel.get("type") != "stat":
+            continue
+        defaults = panel.get("fieldConfig", {}).get("defaults", {})
+        title = panel.get("title")
+        if str(defaults.get("noValue", "")).strip() == "0":
+            yield f"stat {title!r} shows 0 when it has no data; remove its noValue, and let its query return the 0"
+        steps = defaults.get("thresholds", {}).get("steps") or [{}]
+        if steps[0].get("color") != "text":
+            yield f"stat {title!r} is {steps[0].get('color')} when it has no data; its base colour is text, and the next step starts at 0"
+
+
 def git_show(root, ref, rel):
     shown = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=root, capture_output=True)
     return shown.stdout if shown.returncode == 0 else None
@@ -76,6 +93,7 @@ def check(root, base=None):
         for ds in sorted(set(datasource_uids(dashboard))):
             if ds not in DATASOURCES and ds not in BUILT_IN and not ds.startswith("$"):
                 problems.append(f"{rel}: datasource {ds!r} is not one every tenant has ({', '.join(DATASOURCES)})")
+        problems += [f"{rel}: {problem}" for problem in empty_looks_empty(dashboard)]
         old = git_show(root, base, rel) if base else None
         if old is not None:
             try:

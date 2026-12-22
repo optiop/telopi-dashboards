@@ -22,8 +22,12 @@ plain git, polled every five minutes. Each set is a folder in their Grafana.
   the same way.
 
 Not connected yet: customers' Grafanas still get these dashboards from the
-platform's own chart, and switch to this repository in the platform's next
-data-plane release. Until then, a change here must also be made there.
+platform's own chart, which holds a copy of this repository's. A daily job
+there opens a pull request that copies what changed here, new sets included,
+and customers get it with the platform's next release. So until Git Sync is
+connected, a dashboard merged here reaches nobody by itself, while an
+integration's tile shows within minutes: release the platform soon after
+adding one, or its tile links to a dashboard that is not there yet.
 
 ## The sets
 
@@ -84,6 +88,13 @@ customers have it, so add the folder and the platform's change together.
   on the target): Grafana then takes a minute as the scrape interval, and a
   rate's window holds enough points. Without it Grafana assumes 15 seconds
   and the graph is empty.
+- **Empty looks empty.** A customer sees a dashboard before its data. A stat's
+  base colour is `text` and its first real step starts at 0, so "No data" is
+  never green or red; and it never shows `0` for no data. A count that may be
+  0 says so in its query: `sum(<metric> == bool 0)`, not `count(<metric> == 0)`.
+- **Plain words.** A title says what the number means to someone who does not
+  run the system; the technical name goes in the description. A stat's title
+  fits a laptop: about 17 characters where it is a sixth of the width.
 - **It works for every customer.** One `main` serves them all: a panel that
   needs telemetry not every customer sends yet waits until they do.
 - **Status colours by name.** Good, warning and bad are Grafana's named
@@ -194,7 +205,7 @@ check:                      # does the tenant receive it? Data in the last hour 
   datasource: mimir         # mimir (PromQL) or loki (LogQL)
   query: group(max_over_time(redis_up[1h]))
 install: alloy              # alloy: alloy.alloy is the snippet; telopi: no snippet, the README says how (a portal page or Telopi sets it up)
-dashboards:                 # optional: every dashboard of its set's folder, by uid, with its title
+dashboards:                 # not for a deploy source: every dashboard of its set's folder, by uid, with its title
   - uid: telopi-redis
     title: Redis
 alerts: alerts/redis/mimir.yaml   # optional: its alert set's file

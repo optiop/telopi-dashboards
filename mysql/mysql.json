@@ -143,7 +143,7 @@
         "x": 0,
         "y": 1
       },
-      "description": "Servers the exporter could query at the last scrape.",
+      "description": "Servers that answered at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -154,7 +154,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (mysql_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 1)",
+          "expr": "sum(max by (cluster, instance) (mysql_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 1)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -168,15 +168,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -208,7 +211,7 @@
         "x": 4,
         "y": 1
       },
-      "description": "Servers the exporter could not query at the last scrape.",
+      "description": "Servers that did not answer at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -219,7 +222,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (mysql_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 0)",
+          "expr": "sum(max by (cluster, instance) (mysql_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -233,8 +236,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -245,7 +252,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -302,15 +308,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -335,14 +344,14 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Most connections used",
+      "title": "Connections used",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 12,
         "y": 1
       },
-      "description": "The highest share of max_connections in use on any selected server.",
+      "description": "Open connections as a share of the most the server allows (max_connections), on the fullest server. At 100% new connections are refused.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -367,8 +376,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -383,7 +396,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -440,15 +452,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0"
+          }
         },
         "overrides": []
       },
@@ -504,15 +519,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -550,7 +568,7 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Threads",
+      "title": "Connections open and working",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -628,7 +646,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Connections used",
+      "title": "Connection limit used, by server",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -684,7 +702,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -695,7 +715,7 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Aborted connections",
+      "title": "Failed and dropped connections",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -841,7 +861,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -907,7 +929,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -973,7 +997,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1039,7 +1065,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1063,14 +1091,14 @@
     {
       "id": 18,
       "type": "timeseries",
-      "title": "Buffer pool hit ratio",
+      "title": "Reads answered from memory",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
         "y": 32
       },
-      "description": "Share of InnoDB page reads served from the buffer pool. Under about 99% on a busy server, innodb_buffer_pool_size may be too small.",
+      "description": "Share of reads MySQL answered from memory (the InnoDB buffer pool) instead of disk. Under about 99% on a busy server, innodb_buffer_pool_size may be too small.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -1119,7 +1147,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1130,7 +1160,7 @@
     {
       "id": 19,
       "type": "timeseries",
-      "title": "Buffer pool",
+      "title": "Memory for data (buffer pool)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1208,7 +1238,7 @@
     {
       "id": 20,
       "type": "timeseries",
-      "title": "InnoDB rows",
+      "title": "Rows read and written",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1263,7 +1293,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",

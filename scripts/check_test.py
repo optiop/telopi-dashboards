@@ -52,6 +52,24 @@ class CheckTest(unittest.TestCase):
                 self.write(rel, content)
                 self.assertTrue(any(expected in p for p in self.problems()), self.problems())
 
+    def test_a_stat_without_data_does_not_look_healthy(self):
+        def stat(color, **defaults):
+            return {"type": "stat", "title": "Down", "fieldConfig": {"defaults": {
+                "thresholds": {"steps": [{"color": color, "value": None}, {"color": "green", "value": 0}]}, **defaults}}}
+        for panels, expected in (
+            ([stat("text")], None),
+            ([stat("text", noValue="No limit set")], None),
+            ([stat("text", noValue="0")], "shows 0 when it has no data"),
+            ([stat("green")], "is green when it has no data"),
+            ([{"type": "row", "panels": [stat("green")]}], "is green when it has no data"),
+        ):
+            with self.subTest(expected=expected):
+                self.write("a/one.json", {**dashboard("one"), "panels": panels})
+                if expected is None:
+                    self.assertEqual(self.problems(), [])
+                else:
+                    self.assertTrue(any(expected in p for p in self.problems()), self.problems())
+
     def test_a_uid_is_unique(self):
         self.write("a/one.json", dashboard("same"))
         self.write("b/two.json", dashboard("same"))
