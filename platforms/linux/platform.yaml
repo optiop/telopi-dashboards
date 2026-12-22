@@ -83,11 +83,16 @@ steps:
       TELOPI
   - title: Check that it arrived
     text: >-
-      Alloy should be active and log no error. Within a few minutes See it
+      Alloy should be active and log no error (in a container such as LXC it
+      logs one about udev, which is harmless and left out). Within a few minutes See it
       arrive, on Connect in the portal, shows Arriving for metrics, and the Machines
       dashboard in your Grafana fills. A 401 in the log is a wrong
-      username or password.
+      username or password; "Failed to send batch" with no HTTP status means Alloy
+      cannot reach Telopi, often because a firewall blocks HTTPS.
     language: bash
     code: |
-      systemctl is-active alloy
-      sudo journalctl -u alloy --since "5 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last five minutes."
+      echo "Alloy sends once a minute; checking in two minutes."
+      sudo true && sleep 120 && {
+        systemctl is-active alloy
+        sudo journalctl -u alloy --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "No errors in the last two minutes."
+      }

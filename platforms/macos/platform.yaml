@@ -29,7 +29,7 @@ steps:
       # Alloy's standalone binary for Apple silicon.
       mkdir -p /usr/local/bin /usr/local/etc/telopi /usr/local/var/lib/telopi-alloy /usr/local/var/log
       cd "$(mktemp -d)"
-      curl -fsSLO https://github.com/grafana/alloy/releases/download/v1.20.0/alloy-darwin-arm64.zip
+      curl -fsSLO https://github.com/grafana/alloy/releases/download/v1.23.0/alloy-darwin-arm64.zip
       unzip -oq alloy-darwin-arm64.zip
       install -m 755 alloy-darwin-arm64 /usr/local/bin/alloy
 
@@ -69,7 +69,14 @@ steps:
       </plist>
       PLIST
 
+      # A running Alloy stops first, which takes a moment.
       launchctl bootout system/com.telopi.alloy 2>/dev/null || true
+      for _ in $(seq 60); do
+        launchctl print system/com.telopi.alloy >/dev/null 2>&1 || break
+        sleep 1
+      done
+      # A new log, so an error from before does not show in the check.
+      : > /usr/local/var/log/telopi-alloy.log
       launchctl bootstrap system "$plist"
       TELOPI
   - title: Check that it arrived
@@ -78,8 +85,12 @@ steps:
       arrive, on Connect in the portal, shows Arriving for metrics, and the Machines
       dashboard in your Grafana fills; macOS has fewer counters than
       Linux, so some of its panels stay empty. A 401 in the log is a wrong
-      username or password.
+      username or password; "Failed to send batch" with no HTTP status means Alloy
+      cannot reach Telopi, often because a firewall blocks HTTPS.
     language: bash
     code: |
-      sudo launchctl print system/com.telopi.alloy | grep -E "^\s+state = "
-      sudo tail -n 200 /usr/local/var/log/telopi-alloy.log | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last lines of the log."
+      echo "Alloy sends once a minute; checking in two minutes."
+      sudo ls /usr/local/var/log/telopi-alloy.log && sleep 120 && {
+        sudo launchctl print system/com.telopi.alloy | grep -E "^\s+state = "
+        sudo tail -n 200 /usr/local/var/log/telopi-alloy.log | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "No errors in the last lines of the log."
+      }

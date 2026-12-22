@@ -58,8 +58,9 @@ steps:
       One Alloy for the whole cluster: it reaches each node's kubelet and
       cAdvisor through the API server's proxy, so its service account also
       gets nodes/proxy, which the chart does not give. It reads the pods'
-      logs through the API server too, which the chart's role allows. It
-      reloads the ConfigMap when it changes.
+      logs through the API server too, which the chart's role allows. The
+      last command starts it anew, so a password or configuration you changed
+      is used: after such a change, run this step again.
     language: bash
     code: |
       kubectl create clusterrole telopi-alloy-kubelet --verb=get --resource=nodes/proxy \
@@ -73,6 +74,7 @@ steps:
         --set alloy.configMap.name=telopi-alloy \
         --set alloy.configMap.key=config.alloy \
         --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
+      kubectl --namespace telopi rollout restart deployment/alloy
   - title: Check that it arrived
     text: >-
       Alloy should be rolled out and log no error. Within a few minutes See
@@ -80,8 +82,11 @@ steps:
       Kubernetes dashboards in your Grafana fill. To read the pods' logs, open
       Explore in your Grafana, pick Loki and query {cluster="production"} with
       your environment's name. A 401 in the log is a wrong username or
-      password.
+      password; "Failed to send batch" with no HTTP status means Alloy cannot reach
+      Telopi, often because a firewall blocks HTTPS.
     language: bash
     code: |
-      kubectl --namespace telopi rollout status deployment/alloy
-      kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last five minutes."
+      echo "Alloy sends once a minute; checking two minutes after it is rolled out."
+      kubectl --namespace telopi rollout status deployment/alloy --timeout=5m && sleep 120 && {
+        kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "No errors in the last five minutes."
+      }
