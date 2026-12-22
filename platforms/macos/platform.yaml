@@ -69,7 +69,12 @@ steps:
       </plist>
       PLIST
 
+      # A running Alloy stops first, which takes a moment.
       launchctl bootout system/com.telopi.alloy 2>/dev/null || true
+      for _ in $(seq 60); do
+        launchctl print system/com.telopi.alloy >/dev/null 2>&1 || break
+        sleep 1
+      done
       # A new log, so an error from before does not show in the check.
       : > /usr/local/var/log/telopi-alloy.log
       launchctl bootstrap system "$plist"

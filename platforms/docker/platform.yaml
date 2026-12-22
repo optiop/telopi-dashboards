@@ -16,7 +16,6 @@ steps:
       later, run every step again.
     language: bash
     code: |
-      # Run again from inside the folder, this stays in it.
       [ "${PWD##*/}" = telopi-alloy ] || { mkdir -p telopi-alloy && cd telopi-alloy; }
       cat > config.alloy <<'ALLOY'
       ${SNIPPET}

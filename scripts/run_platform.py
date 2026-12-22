@@ -251,7 +251,7 @@ def main():
 
         print("Round 1: a wrong password", flush=True)
         text = platform.round(FIRST, WRONG)
-        if "401" not in text or "No errors" in text:
+        if "HTTP status 401" not in text or "No errors" in text:
             problem("the check step does not show the 401 of a wrong password")
 
         print("Round 2: every step again, the right password", flush=True)

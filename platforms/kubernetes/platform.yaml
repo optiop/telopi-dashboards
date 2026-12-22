@@ -85,7 +85,7 @@ steps:
       password.
     language: bash
     code: |
-      kubectl --namespace telopi rollout status deployment/alloy
-      echo "Alloy sends once a minute; checking in 90 seconds."
-      sleep 90
-      kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last five minutes."
+      echo "Alloy sends once a minute; checking 90 seconds after it is rolled out."
+      kubectl --namespace telopi rollout status deployment/alloy --timeout=5m && sleep 90 && {
+        kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last five minutes."
+      }

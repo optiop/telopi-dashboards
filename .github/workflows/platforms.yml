@@ -10,6 +10,7 @@ on:
       - "integrations/machines/alloy.alloy"
       - "integrations/kubernetes/alloy.alloy"
       - "scripts/run_platform.py"
+      - "scripts/check_integrations.py"
       - ".github/workflows/platforms.yml"
 
 permissions:
