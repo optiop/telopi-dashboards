@@ -1461,7 +1461,7 @@
       "id": 29,
       "type": "table",
       "title": "Where visitors are",
-      "description": "Visits by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; visits from before then are not counted here. No region, city or address is kept.",
+      "description": "Visits by the visitor's country (two-letter code). It comes from the visitor's address if Telopi has turned that on for you (unknown where it could not tell), otherwise from the time zone of their browser if your website sends it. Visits with neither are not counted. No region, city or address is kept.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -1478,7 +1478,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(50, sum by (session_attr_geo_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | session_attr_geo_country!=\"\" [$__range])))",
+          "expr": "topk(50, sum by (visitor_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | label_format visitor_country=`{{ if .session_attr_geo_country }}{{ .session_attr_geo_country }}{{ else }}{{ .country }}{{ end }}` | visitor_country!=\"\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1493,7 +1493,7 @@
             "renameByName": {
               "Value #A": "Visits",
               "Value": "Visits",
-              "session_attr_geo_country": "Country"
+              "visitor_country": "Country"
             }
           }
         },
@@ -1543,7 +1543,7 @@
       "id": 30,
       "type": "geomap",
       "title": "Visits by country",
-      "description": "Visits by the visitor's country, as CloudFront found it from their address (two-letter ISO code; unknown where it could not tell). Off unless Telopi has turned it on for you; visits from before then are not counted here. No region, city or address is kept.",
+      "description": "Visits by the visitor's country (two-letter code). It comes from the visitor's address if Telopi has turned that on for you (unknown where it could not tell), otherwise from the time zone of their browser if your website sends it. Visits with neither are not counted. No region, city or address is kept.",
       "datasource": {
         "type": "loki",
         "uid": "gaas-loki"
@@ -1560,7 +1560,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(50, sum by (session_attr_geo_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | session_attr_geo_country!=\"\" [$__range])))",
+          "expr": "topk(50, sum by (visitor_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | label_format visitor_country=`{{ if .session_attr_geo_country }}{{ .session_attr_geo_country }}{{ else }}{{ .country }}{{ end }}` | visitor_country!=\"\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1575,7 +1575,7 @@
             "renameByName": {
               "Value #A": "Visits",
               "Value": "Visits",
-              "session_attr_geo_country": "Country"
+              "visitor_country": "Country"
             }
           }
         }
