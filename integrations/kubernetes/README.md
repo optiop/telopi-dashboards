@@ -72,7 +72,9 @@ machine with `kubectl` and Helm pointed at the cluster:
    `get`, `list` and `watch` nodes, endpoints, services, pods and their logs
    (`pods/log`), which the chart's role allows, and `get` `nodes/proxy`,
    which the chart does not: a ClusterRole `telopi-alloy-kubelet` bound to
-   `telopi:alloy` adds it.
+   `telopi:alloy` adds it. Alloy reads the Secret only when it starts, so
+   after changing the password restart it:
+   `kubectl --namespace telopi rollout restart deployment/alloy`.
 
 Connect's last step, See it arrive, shows Arriving for logs and metrics
 within a few minutes, and the Kubernetes dashboards fill.

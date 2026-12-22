@@ -29,7 +29,7 @@ steps:
       # Alloy's standalone binary for Apple silicon.
       mkdir -p /usr/local/bin /usr/local/etc/telopi /usr/local/var/lib/telopi-alloy /usr/local/var/log
       cd "$(mktemp -d)"
-      curl -fsSLO https://github.com/grafana/alloy/releases/download/v1.20.0/alloy-darwin-arm64.zip
+      curl -fsSLO https://github.com/grafana/alloy/releases/download/v1.23.0/alloy-darwin-arm64.zip
       unzip -oq alloy-darwin-arm64.zip
       install -m 755 alloy-darwin-arm64 /usr/local/bin/alloy
 
@@ -70,6 +70,8 @@ steps:
       PLIST
 
       launchctl bootout system/com.telopi.alloy 2>/dev/null || true
+      # A new log, so an error from before does not show in the check.
+      : > /usr/local/var/log/telopi-alloy.log
       launchctl bootstrap system "$plist"
       TELOPI
   - title: Check that it arrived
@@ -81,5 +83,7 @@ steps:
       username or password.
     language: bash
     code: |
+      echo "Alloy sends once a minute; checking in 90 seconds."
+      sleep 90
       sudo launchctl print system/com.telopi.alloy | grep -E "^\s+state = "
       sudo tail -n 200 /usr/local/var/log/telopi-alloy.log | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last lines of the log."

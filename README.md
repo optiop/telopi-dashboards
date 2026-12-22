@@ -339,8 +339,14 @@ Only a step's `code` is filled, and only with these:
   stack in the last five minutes, per signal) or queries the stack. Ingest
   keys cannot read (ADR-0038), so a step's own `curl` checks the agent's
   status, not the stack.
-- **Try it by hand** on the platform before it is `ready`: CI parses the
-  steps, it does not run them.
+- **Every step can be run again**, to correct a password or change the
+  environment or the key, and the change takes effect: a step that starts
+  the agent restarts one that already runs. Alloy sends once a minute, so a
+  check waits before it says *No errors*, and shows no error from before the
+  last start.
+- **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
+  Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);
+  a platform it does not run, such as macOS, is tried by hand.
 
 `scripts/check_integrations.py` checks the platforms too: each field above,
 that the index lists each folder once, that `collects` names integrations
@@ -376,11 +382,17 @@ docker rm -f loki-check
 # The integrations and the platforms, and Alloy takes each snippet.
 python3 scripts/check_integrations_test.py    # the integration check's own tests (needs PyYAML)
 python3 scripts/check_integrations.py \
-  --alloy "docker run --rm -v {dir}:/snippets grafana/alloy:v1.20.0"
+  --alloy "docker run --rm -v {dir}:/snippets grafana/alloy:v1.23.0"
+
+# A platform's steps, run as a customer runs them, against a receiver that checks
+# the key: a wrong password, the right one, then another environment's name.
+# linux-apt, linux-rpm, docker or kubernetes (only on a kind cluster).
+python3 scripts/run_platform.py docker
 ```
 
 [CI](.github/workflows/check.yml) runs all of them on every pull request and on
-`main`.
+`main`, except the last, which [its own workflow](.github/workflows/platforms.yml)
+runs when a platform's steps or the snippets they embed change.
 
 ## Licence
 

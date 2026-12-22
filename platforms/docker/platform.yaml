@@ -11,11 +11,13 @@ collects: [machines]
 steps:
   - title: Write Alloy's configuration
     text: >-
-      In a new folder on the Docker host, write Alloy's configuration. It has
-      no secret.
+      In a new folder on the Docker host, telopi-alloy, write Alloy's
+      configuration. It has no secret. To change the environment or the key
+      later, run every step again.
     language: bash
     code: |
-      mkdir -p telopi-alloy && cd telopi-alloy
+      # Run again from inside the folder, this stays in it.
+      [ "${PWD##*/}" = telopi-alloy ] || { mkdir -p telopi-alloy && cd telopi-alloy; }
       cat > config.alloy <<'ALLOY'
       ${SNIPPET}
       ALLOY
@@ -44,7 +46,7 @@ steps:
     code: |
       services:
         alloy:
-          image: grafana/alloy:v1.20.0
+          image: grafana/alloy:v1.23.0
           restart: unless-stopped
           command: run --server.http.listen-addr=127.0.0.1:12399 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
           env_file: .env
@@ -60,10 +62,13 @@ steps:
       volumes:
         alloy-data:
   - title: Start it
-    text: Start Alloy in the background; Docker starts it again after a restart.
+    text: >-
+      Start Alloy in the background; Docker starts it again after a restart.
+      Run again, it starts Alloy anew, so a changed configuration or password
+      is used.
     language: bash
     code: |
-      docker compose up -d
+      docker compose up -d --force-recreate
       docker compose ps alloy
   - title: Check that it arrived
     text: >-
@@ -74,4 +79,6 @@ steps:
       the log is a wrong username or password.
     language: bash
     code: |
+      echo "Alloy sends once a minute; checking in 90 seconds."
+      sleep 90
       docker compose logs --since 5m alloy | grep -E "level=error|HTTP status 40[13]" | grep -v "udev device properties" || echo "No errors in the last five minutes."

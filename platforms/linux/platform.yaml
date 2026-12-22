@@ -89,5 +89,8 @@ steps:
       username or password.
     language: bash
     code: |
+      echo "Alloy sends once a minute; checking in 90 seconds."
+      sleep 90
       systemctl is-active alloy
-      sudo journalctl -u alloy --since "5 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last five minutes."
+      # Since Alloy last started: an error from before you ran the script again does not show.
+      sudo journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show --property=InvocationID --value alloy)" --since "5 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]" || echo "No errors in the last five minutes."
