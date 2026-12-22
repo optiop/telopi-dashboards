@@ -308,7 +308,7 @@ steps:                        # none for soon
       ${SNIPPET}
       ALLOY
   - title: Check that it arrived
-    text: Within two minutes the See it arrive section, below, shows Arriving for metrics.
+    text: Within a few minutes See it arrive, on Connect in the portal, shows Arriving for metrics.
     language: bash
     code: systemctl is-active alloy
 ```

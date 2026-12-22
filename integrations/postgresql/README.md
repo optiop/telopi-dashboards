@@ -48,7 +48,7 @@ the longest transaction and the size of each database.
 - The environment's name, for `ENVIRONMENT`.
 
 Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy. The server shows on the dashboard within two minutes. For
+restart Alloy. The server shows on the dashboard within a few minutes. For
 another server, copy the five blocks with a new label (`postgresql_orders`,
 say) and its own connection string.
 

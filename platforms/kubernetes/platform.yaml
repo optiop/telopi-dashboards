@@ -75,7 +75,7 @@ steps:
         --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
   - title: Check that it arrived
     text: >-
-      Alloy should be rolled out and log no error. Within two minutes See
+      Alloy should be rolled out and log no error. Within a few minutes See
       it arrive, on Connect in the portal, shows Arriving for logs and metrics, and the
       Kubernetes dashboards in your Grafana fill. To read the pods' logs, open
       Explore in your Grafana, pick Loki and query {cluster="production"} with

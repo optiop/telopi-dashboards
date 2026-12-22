@@ -35,7 +35,7 @@ keys.
 - The environment's name, for `ENVIRONMENT`.
 
 Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy. Redis shows on the dashboard within two minutes. For another
+restart Alloy. Redis shows on the dashboard within a few minutes. For another
 instance, copy the four blocks with a new label (`redis_cache`, say).
 
 ## Alerts
