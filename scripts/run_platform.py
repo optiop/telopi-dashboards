@@ -48,7 +48,9 @@ KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas", "c
 ADD_USER = "RUN useradd -m customer && echo 'customer ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/customer\n"
 IMAGES = {
     "linux-apt": "FROM ubuntu:24.04\nRUN apt-get update -q && apt-get install -yq systemd systemd-sysv dbus sudo && rm -rf /var/lib/apt/lists/*\n" + ADD_USER,
-    "linux-rpm": "FROM amazonlinux:2023\nRUN dnf install -yq systemd dbus sudo shadow-utils && dnf clean all\n" + ADD_USER,
+    "linux-rpm": "FROM amazonlinux:2023\nRUN dnf install -yq systemd dbus sudo shadow-utils && dnf clean all\n" + ADD_USER
+                 # Ubuntu hosts' AppArmor stops sudo from reading a password file nobody may read (mode 0000).
+                 + "RUN chmod 400 /etc/shadow\n",
 }
 problems, received = [], []
 
