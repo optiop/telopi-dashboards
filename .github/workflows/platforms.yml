@@ -40,7 +40,10 @@ jobs:
       # kind, kubectl and Helm are on the runner image already.
       - name: Start a throwaway cluster
         if: matrix.target == 'kubernetes'
-        run: kind create cluster --wait 120s
+        run: |
+          kind create cluster --wait 120s
+          # As a cloud names its servers: the steps must send both.
+          kubectl label nodes --all node.kubernetes.io/instance-type=kind topology.kubernetes.io/region=local
       - name: Run its steps
         env:
           # Docker on the Hetzner runners sees only the runner's work folder.

@@ -20,11 +20,16 @@ steps:
   - title: Install kube-state-metrics
     text: >-
       kube-state-metrics turns the cluster's objects (pods, workloads, jobs,
-      nodes) into metrics. It goes in the namespace telopi, with Alloy.
+      nodes) into metrics. It goes in the namespace telopi, with Alloy. The
+      setting also sends each node's server type and region, such as m5.large
+      in eu-central-1. If you installed it before without the setting, run
+      this step again to send them; if you gave the chart settings of your
+      own, add --reset-then-reuse-values, or Helm drops them.
     language: bash
     code: |
       kubectl create namespace telopi --dry-run=client -o yaml | kubectl apply -f -
-      helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi
+      helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi \
+        --set 'metricLabelsAllowlist[0]=nodes=[node.kubernetes.io/instance-type\,topology.kubernetes.io/region]'
   - title: Put the password in a Secret
     text: >-
       Alloy reads your ingest key's password from this Secret. Paste the
