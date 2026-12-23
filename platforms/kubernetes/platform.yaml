@@ -82,16 +82,32 @@ steps:
       kubectl --namespace telopi rollout restart deployment/alloy
   - title: Check that it arrived
     text: >-
-      Alloy should be rolled out and log no error. Within a few minutes See
-      it arrive, on Connect in the portal, shows Arriving for logs and metrics, and the
-      Kubernetes dashboards in your Grafana fill. To read the pods' logs, open
-      Explore in your Grafana, pick Loki and query {cluster="production"} with
-      your environment's name. A 401 in the log is a wrong username or
-      password; "Failed to send batch" with no HTTP status means Alloy cannot reach
-      Telopi, often because a firewall blocks HTTPS.
+      The last line says whether Telopi has received your data, by Alloy's
+      own count. Within a few minutes See it arrive, on Connect in the
+      portal, shows Arriving for logs and metrics, and the Kubernetes
+      dashboards in your Grafana fill. To read the pods' logs, open Explore
+      in your Grafana, pick Loki and query {cluster="production"} with your
+      environment's name. If nothing has reached Telopi, look at the errors
+      above that line: a 401 is a wrong username or password; "Failed to send
+      batch" with no HTTP status means Alloy cannot reach Telopi, often
+      because a firewall blocks HTTPS.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking two minutes after it is rolled out."
       kubectl --namespace telopi rollout status deployment/alloy --timeout=5m && sleep 120 && {
-        kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "No errors in the last five minutes."
+        kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "Alloy's log shows no error."
+        # Alloy counts what it sent; this reads its numbers inside its own container.
+        kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' |
+        awk '
+          /^prometheus_remote_storage_samples_total[{].*remote_write[.]kubernetes"/ { seen = 1; sent += $NF }
+          /^prometheus_remote_storage_samples_(retried_total|failed_total|pending)[{].*remote_write[.]kubernetes"/ { sent -= $NF }
+          /^alloy_prometheus_relabel_metrics_written[{].*relabel[.]kubernetes_cadvisor"/ { nodes += $NF }
+          /^loki_write_sent_entries_total[{]/ { logs += $NF }
+          END {
+            if (!seen) print "COULD NOT CHECK: Alloy did not give its numbers. See it arrive, on Connect in the portal, shows whether your data comes in."
+            else if (sent <= 0 || nodes + logs <= 0) print "NOTHING HAS REACHED TELOPI. If an error is shown above, it is the reason. If none is, Alloy cannot read your cluster: see that every pod runs in kubectl --namespace kube-system get pods, then run every step again from Install kube-state-metrics."
+            else if (nodes <= 0) print "ONLY PART HAS REACHED TELOPI: no metrics of your containers. Run the step Install Alloy again, wait two minutes and run this step again."
+            else if (logs <= 0) print "ONLY PART HAS REACHED TELOPI: your metrics, but no logs. That is right only if your pods wrote nothing in the last hour. If they did, an error above says why."
+            else printf "Telopi has received your data: %d metric values and %d log lines since Alloy started.\n", sent, logs
+          }'
       }

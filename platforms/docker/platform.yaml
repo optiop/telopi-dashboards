@@ -71,16 +71,28 @@ steps:
       docker compose ps alloy
   - title: Check that it arrived
     text: >-
-      Alloy should be running and log no error (in a container it always
-      logs one about udev, which is harmless and left out). Within a few
-      minutes See it arrive, on Connect in the portal, shows Arriving for
-      metrics, and the Machines dashboard in your Grafana fills. A 401 in
-      the log is a wrong username or password; "Failed to send batch" with
-      no HTTP status means Alloy cannot reach Telopi, often because a firewall
-      blocks HTTPS.
+      Alloy should be running, and the last line says whether Telopi has
+      received your data, by Alloy's own count. Within a few minutes See it
+      arrive, on Connect in the portal, shows Arriving for metrics, and the
+      Machines dashboard in your Grafana fills. If nothing has reached
+      Telopi, look at the errors above that line: a 401 is a wrong username
+      or password; "Failed to send batch" with no HTTP status means Alloy
+      cannot reach Telopi, often because a firewall blocks HTTPS. In a
+      container Alloy always logs an error about udev, which is harmless and
+      left out.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking in two minutes."
       docker compose ps alloy && sleep 120 && {
-        docker compose logs --since 5m alloy | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "No errors in the last five minutes."
+        docker compose logs --since 5m alloy | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "Alloy's log shows no error."
+        # Alloy counts what it sent; this reads its numbers inside its own container.
+        docker compose exec -T alloy bash -c 'exec 3<>/dev/tcp/127.0.0.1/12399; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' |
+        awk '
+          /^prometheus_remote_storage_samples_total[{].*remote_write[.]machines"/ { seen = 1; sent += $NF }
+          /^prometheus_remote_storage_samples_(retried_total|failed_total|pending)[{].*remote_write[.]machines"/ { sent -= $NF }
+          END {
+            if (!seen) print "COULD NOT CHECK: Alloy does not answer. If it is not running, run the step Start it again; docker compose logs alloy shows why it stopped."
+            else if (sent <= 0) print "NOTHING HAS REACHED TELOPI. If an error is shown above, it is the reason. If none is, run the step Start it again, then this one."
+            else printf "Telopi has received your data: %d metric values since Alloy started.\n", sent
+          }'
       }

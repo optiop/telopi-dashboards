@@ -56,6 +56,8 @@ IMAGES = {
                  # Ubuntu hosts' AppArmor stops sudo from reading a password file nobody may read (mode 0000).
                  + "RUN chmod 400 /etc/shadow\n",
 }
+# What the check step says at its end.
+NOTHING, ARRIVED = "NOTHING HAS REACHED TELOPI", r"^Telopi has received your data: [1-9]"
 problems, received = [], []
 
 
@@ -165,13 +167,15 @@ class Platform:
             code = code.replace("${" + name + "}", value)
         return code
 
-    def round(self, environment, password, check=True):
+    def round(self, environment, password, check=True, only_check=False):
         """Every step in order, in one terminal's folder; the output of the last, the check."""
         cwd, text = self.dir, ""
         for i, step in enumerate(self.steps, 1):
             last = i == len(self.steps)
             if last and not check:
                 break
+            if only_check and not last:
+                continue
             print(f"  step {i}: {step['title']}", flush=True)
             code = self.fill(step["code"], environment)
             if step["language"] == "yaml":  # "Save this as compose.yaml in the same folder."
@@ -260,13 +264,13 @@ def main():
 
         print("Round 1: a wrong password", flush=True)
         text = platform.round(FIRST, WRONG)
-        if "HTTP status 401" not in text or "No errors" in text:
-            problem("the check step does not show the 401 of a wrong password")
+        if "HTTP status 401" not in text or NOTHING not in text:
+            problem("the check step does not show the 401 of a wrong password, and that nothing arrived")
 
         print("Round 2: every step again, the right password", flush=True)
         text = platform.round(FIRST, PASSWORD)
-        if not re.search(r"^No errors in the last", text, re.M):
-            problem("the check step shows an error, or no result, with the right password")
+        if not re.search(r"^Alloy's log shows no error\.$", text, re.M) or not re.search(ARRIVED, text, re.M):
+            problem("the check step shows an error, or does not say that the data arrived, with the right password")
         if missing := arrived(platform.metrics, FIRST):
             problem(f"did not arrive with the right password: {', '.join(missing)}")
         logs = [size for path, code, size in received if path.endswith("/loki/api/v1/push") and code == 204]
@@ -279,11 +283,21 @@ def main():
         if missing := arrived(platform.metrics, SECOND):
             problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
 
+        if platform.id == "kubernetes":
+            print("Round 3b: the check alone, while Alloy cannot reach the cluster it should read", flush=True)
+            # An address kept for examples: nothing answers there. Alloy then finds nothing to send, and logs no error.
+            blind = ["kubectl", "-n", "telopi", "set", "env", "deployment/alloy", "-c", "alloy"]
+            run(*blind, "KUBERNETES_SERVICE_HOST=192.0.2.1")
+            text = platform.round(SECOND, PASSWORD, only_check=True)
+            if NOTHING not in text or re.search(ARRIVED, text, re.M):
+                problem("the check step does not say that nothing arrived when Alloy has nothing to send")
+            run(*blind, "KUBERNETES_SERVICE_HOST-")
+
         print("Round 4: every step again, an address nothing answers", flush=True)
         platform.ingest = f"http://{address()}:1/c-test"
         text = platform.round(SECOND, PASSWORD)
-        if not re.search("Failed to send batch|error sending batch", text) or "No errors" in text:
-            problem("the check step does not show that Alloy cannot reach the address")
+        if not re.search("Failed to send batch|error sending batch", text) or NOTHING not in text:
+            problem("the check step does not show that Alloy cannot reach the address, and that nothing arrived")
 
         if wrong := sorted({(p, c) for p, c, _ in received if c not in (200, 204, 401)}):
             problem(f"the receiver answered {wrong}")

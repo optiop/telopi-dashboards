@@ -30,7 +30,7 @@ jobs:
       - name: PyYAML, which reads the alert rules
         run: pip install pyyaml==6.0.3
       - name: The check's own tests
-        run: python3 scripts/check_test.py && python3 scripts/check_alerts_test.py && python3 scripts/check_integrations_test.py
+        run: python3 scripts/check_test.py && python3 scripts/check_alerts_test.py && python3 scripts/check_integrations_test.py && python3 scripts/arrival_check_test.py
       - name: The rules, and no uid changed
         run: python3 scripts/check.py --base "origin/${{ github.base_ref || 'main' }}"
       - name: Grafana imports each dashboard
