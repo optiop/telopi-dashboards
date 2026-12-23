@@ -17,8 +17,8 @@ Once a minute:
   why, requests and limits, and each Deployment, StatefulSet, DaemonSet and
   Job with the pods it wants and has.
   Only what Telopi's dashboards, alerts and advice read, about a quarter of
-  what kube-state-metrics has: some 25 series a pod, not 100. For a dashboard
-  of your own that needs more, add its metrics to the list in the snippet.
+  what kube-state-metrics has: some 25 series a pod, not 100. To send more,
+  see *Send another metric* below.
 - **cAdvisor**, from each node's kubelet: containers' CPU, CPU throttling,
   memory in use and network traffic. Only these, to keep the series few.
 - **The kubelet**: how full each persistent volume is.
@@ -46,8 +46,35 @@ and memory requested and used) and what is wrong now; **Kubernetes:
 workloads** has each workload with its pods, containers that cannot start or
 ran out of memory, and CPU and memory against requests and limits.
 
-For the nodes themselves (CPU, memory, disks), add the Machines integration
-to the same Alloy, or run it on each node.
+**How many series that is.** Your plan limits your active series. A cluster
+sends about 32 for each pod and some 165 besides: about 1,100 for 3 nodes with
+30 pods, 3,400 for 3 nodes with 100. The portal's Usage page shows your own number.
+
+**The nodes' disks and load** are not in it: the Machines integration sends
+those, from an Alloy on each node. You do not need it for the Kubernetes
+dashboards and alerts, which show each node's CPU and memory in use already.
+It costs about 700 to 1,600 series for each node, often more than the pods on
+it, so add it only if your plan has room.
+
+### Send another metric
+
+A dashboard of your own may read a metric of kube-state-metrics that is not
+sent. To add it:
+
+1. In `config.alloy`, find `prometheus.relabel "kubernetes_state"`.
+2. At the end of its `regex`, before the closing quote, add `|` and the
+   metric's name, such as `|kube_ingress_info`. A whole group goes as
+   `|kube_horizontalpodautoscaler_.*`.
+3. In the folder of that file, apply it:
+
+   ```bash
+   kubectl --namespace telopi create configmap telopi-alloy --from-file=config.alloy \
+     --dry-run=client -o yaml | kubectl apply -f -
+   kubectl --namespace telopi rollout restart deployment/alloy
+   ```
+
+Keep the changed file: running Connect's steps again writes the default one.
+It arrives within a few minutes, and counts towards your active series.
 
 ## What you need
 
