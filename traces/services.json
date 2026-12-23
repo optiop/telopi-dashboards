@@ -374,7 +374,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "(count(count by (service) (increase(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range]) > 0)) or vector(0)) and on() (count(count_over_time(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range])) > 0)",
+          "expr": "sum(sgn(sum by (service) (increase(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range]))))",
           "refId": "A",
           "legendFormat": "Services",
           "instant": true,
@@ -998,6 +998,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Slowest operations, p95",
+      "maxDataPoints": 100,
       "gridPos": {
         "h": 8,
         "w": 12,
