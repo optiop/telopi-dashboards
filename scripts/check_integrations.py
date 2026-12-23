@@ -275,12 +275,34 @@ def check(root, alloy=None):
             if alloy and not found:
                 out += alloy_problems(snippet_rel, text, doc, alloy)
 
+    out += state_problems(root)
+
     # The platform reads alert sets only through the catalog.
     for path in sorted((root / "alerts").glob("*/*.yaml")):
         set_rel = path.relative_to(root).as_posix()
         if set_rel not in claimed:
             out.append(f"{set_rel}: no integration names it, so no customer would get it; add one (hidden: true for a set with no tile)")
     return out, len(index)
+
+
+STATE_KEEP = re.compile(r'prometheus\.relabel "kubernetes_state" \{.*?regex\s*=\s*"([^"]*)"', re.S)
+STATE_METRIC = re.compile(r"\bkube_[a-z0-9]+_[a-z0-9_]+")
+
+
+def state_problems(root):
+    """What a dashboard or alert reads of kube-state-metrics, and the Kubernetes snippet does not send."""
+    rel = "integrations/kubernetes/alloy.alloy"
+    if not (root / rel).is_file():
+        return []
+    keep = STATE_KEEP.search((root / rel).read_text(encoding="utf-8"))
+    if not keep:
+        return [f'{rel}: prometheus.relabel "kubernetes_state" has no regex of what it keeps']
+    out = []
+    for path in sorted([*root.glob("*/*.json"), *root.glob("alerts/*/mimir.yaml")]):
+        read = set(STATE_METRIC.findall(path.read_text(encoding="utf-8")))
+        out += [f"{path.relative_to(root).as_posix()}: reads {name}, which {rel} does not send; add it to the list there"
+                for name in sorted(read) if not re.fullmatch(keep[1], name)]
+    return out
 
 
 # Platforms (Telopi's ADR-0065): where the agent runs, each a tile of the portal's Connect page.

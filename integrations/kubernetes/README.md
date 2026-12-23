@@ -16,6 +16,9 @@ Once a minute:
   condition, each pod with its phase, containers waiting or restarted and
   why, requests and limits, and each Deployment, StatefulSet, DaemonSet and
   Job with the pods it wants and has.
+  Only what Telopi's dashboards, alerts and advice read, about a quarter of
+  what kube-state-metrics has: some 25 series a pod, not 100. For a dashboard
+  of your own that needs more, add its metrics to the list in the snippet.
 - **cAdvisor**, from each node's kubelet: containers' CPU, CPU throttling,
   memory in use and network traffic. Only these, to keep the series few.
 - **The kubelet**: how full each persistent volume is.

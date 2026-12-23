@@ -219,6 +219,30 @@ SOON = {"id": "linux", "name": "Linux", "description": "Soon.", "status": "soon"
         "guide": "https://grafana.com/docs/alloy/latest/", "collects": [], "steps": []}
 
 
+class State(unittest.TestCase):
+    """The Kubernetes snippet sends what the dashboards and alerts read of kube-state-metrics."""
+
+    def problems(self, dashboard, keep='regex = "kube_pod_info|kube_node_.*"'):
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        for name, text in {"integrations/kubernetes/alloy.alloy": 'prometheus.relabel "kubernetes_state" {\n rule {\n  %s\n }\n}\n' % keep,
+                           "kubernetes/pods.json": dashboard}.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        return ci.state_problems(root)
+
+    def test_what_is_sent_is_fine(self):
+        self.assertEqual(self.problems("sum(kube_pod_info) / count(kube_node_status_condition)"), [])
+
+    def test_a_metric_not_sent_is_named(self):
+        found = self.problems("sum(kube_pod_info_extra) + kube_pod_info")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("kubernetes/pods.json: reads kube_pod_info_extra,", found[0])
+
+    def test_no_list_is_a_problem(self):
+        self.assertIn("has no regex", self.problems("kube_pod_info", keep="")[0])
+
+
 class Platforms(unittest.TestCase):
     """Catalog's repository, its redis snippet without a setting, and one platform, linux, that collects it."""
 
