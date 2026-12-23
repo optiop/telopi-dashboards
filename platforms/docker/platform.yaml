@@ -91,8 +91,8 @@ steps:
           /^prometheus_remote_storage_samples_total[{].*remote_write[.]machines"/ { seen = 1; sent += $NF }
           /^prometheus_remote_storage_samples_(retried_total|failed_total|pending)[{].*remote_write[.]machines"/ { sent -= $NF }
           END {
-            if (!seen) print "COULD NOT CHECK: Alloy does not answer. If it is not running, run the step Start it again; docker compose logs alloy shows why it stopped."
-            else if (sent <= 0) print "NOTHING HAS REACHED TELOPI. If an error is shown above, it is the reason. If none is, run the step Start it again, then this one."
+            if (!seen) print "COULD NOT CHECK: Alloy does not answer. This shows why: docker compose logs alloy"
+            else if (sent <= 0) print "NOTHING HAS REACHED TELOPI. An error above is the reason. No error? Run the step Start it again, then this one."
             else printf "Telopi has received your data: %d metric values since Alloy started.\n", sent
           }'
       }

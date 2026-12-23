@@ -103,7 +103,7 @@ class LastStep(unittest.TestCase):
         self.says(last_step("kubernetes", "", numbers("kubernetes", total=20, logs=0)), NOTHING)
 
     def test_a_part_that_is_missing_is_named(self):
-        for nodes, logs, part in ((0, 9, "no metrics of your containers"), (900, 0, "but no logs")):
+        for nodes, logs, part in ((0, 9, "no container metrics"), (900, 0, "metrics, but no logs")):
             self.says(last_step("kubernetes", "", numbers("kubernetes", total=5000, nodes=nodes, logs=logs)), PART, part)
 
 

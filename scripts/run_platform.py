@@ -236,6 +236,18 @@ class Platform:
                 if PASSWORD in run("kubectl", "-n", "telopi", "get", kind, "-o", "yaml").stdout:
                     problem(f"the password is in a {kind}")
 
+    def explain(self):
+        """After a failure: is the test cluster itself broken? Its pods, and what kube-proxy says."""
+        if self.id != "kubernetes":
+            return
+        for cmd in (["get", "pods", "-A", "-o", "wide"], ["get", "events", "-A", "--field-selector", "type=Warning"],
+                    ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix"],
+                    ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix", "--previous"],
+                    ["-n", "telopi", "logs", "deployment/alloy", "-c", "alloy", "--tail", "40"]):
+            print(f"== kubectl {' '.join(cmd)}", flush=True)
+            r = run("kubectl", "--request-timeout=20s", *cmd, check=False)
+            print("\n".join("    " + line[:300] for line in (r.stdout + r.stderr).replace(PASSWORD, "********").splitlines()[-60:]), flush=True)
+
     def stop(self):
         if self.id == "linux":
             run("docker", "rm", "-f", MACHINE, check=False)
@@ -302,6 +314,8 @@ def main():
         if wrong := sorted({(p, c) for p, c, _ in received if c not in (200, 204, 401)}):
             problem(f"the receiver answered {wrong}")
     finally:
+        if problems or sys.exc_info()[0]:
+            platform.explain()
         platform.stop()
         run("docker", "rm", "-f", PROMETHEUS, check=False)
     print(f"{sys.argv[1]}: {len(problems)} problems, {len(received)} requests received")

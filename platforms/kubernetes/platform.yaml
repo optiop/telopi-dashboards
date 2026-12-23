@@ -104,10 +104,10 @@ steps:
           /^alloy_prometheus_relabel_metrics_written[{].*relabel[.]kubernetes_cadvisor"/ { nodes += $NF }
           /^loki_write_sent_entries_total[{]/ { logs += $NF }
           END {
-            if (!seen) print "COULD NOT CHECK: Alloy did not give its numbers. See it arrive, on Connect in the portal, shows whether your data comes in."
-            else if (sent <= 0 || nodes + logs <= 0) print "NOTHING HAS REACHED TELOPI. If an error is shown above, it is the reason. If none is, Alloy cannot read your cluster: see that every pod runs in kubectl --namespace kube-system get pods, then run every step again from Install kube-state-metrics."
-            else if (nodes <= 0) print "ONLY PART HAS REACHED TELOPI: no metrics of your containers. Run the step Install Alloy again, wait two minutes and run this step again."
-            else if (logs <= 0) print "ONLY PART HAS REACHED TELOPI: your metrics, but no logs. That is right only if your pods wrote nothing in the last hour. If they did, an error above says why."
+            if (!seen) print "COULD NOT CHECK: Alloy does not answer. Look at See it arrive, on Connect in the portal."
+            else if (sent <= 0 || nodes + logs <= 0) print "NOTHING HAS REACHED TELOPI. An error above is the reason. No error? Then Alloy cannot read your cluster: check that the pods in kube-system run, then run every step again."
+            else if (nodes <= 0) print "ONLY PART HAS REACHED TELOPI: no container metrics. Run the step Install Alloy again, then this one."
+            else if (logs <= 0) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Fine if your pods wrote none in the last hour; if they did, see the errors above."
             else printf "Telopi has received your data: %d metric values and %d log lines since Alloy started.\n", sent, logs
           }'
       }
