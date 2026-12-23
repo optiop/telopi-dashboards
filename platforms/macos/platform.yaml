@@ -1,5 +1,6 @@
-# Not offered since 2026-12-23 (PLT-372): hidden, so Connect and the docs do
-# not list it. To bring it back: status beta here, and - macos in ../index.yaml.
+# Not offered since 2026-12-23 (PLT-372): hidden, so Connect does not list it.
+# To bring it back: status beta here, and "- macos" after "- docker" in
+# ../index.yaml. The docs follow when their pinned commit of this repository moves.
 # A Mac that already sends keeps sending, and its dashboard stays.
 #
 # macOS: Alloy's standalone binary for Apple silicon, run by launchd as a
