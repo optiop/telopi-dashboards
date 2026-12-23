@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of check_integrations.py: python3 scripts/check_integrations_test.py (needs PyYAML)"""
+import json
 import pathlib
 import shutil
 import sys
@@ -110,6 +111,14 @@ class Catalog(unittest.TestCase):
         self.write(dict(MANIFEST, dashboards=[{"uid": "telopi-redis", "title": "Redis"}]))
         self.assertIn("integrations/redis/integration.yaml: lists every dashboard of redis/, and not telopi-redis-more",
                       self.problems())
+
+    def test_a_dashboard_customers_do_not_get_is_not_listed(self):
+        uid = "telopi-kubernetes-control-plane"
+        (self.root / "redis" / "more.json").write_text(json.dumps({"uid": uid, "title": "More", "panels": []}))
+        self.write(MANIFEST)
+        self.assertEqual(self.problems(), [])
+        self.write(dict(MANIFEST, dashboards=MANIFEST["dashboards"] + [{"uid": uid, "title": "More"}]))
+        self.assertIn(f"integrations/redis/integration.yaml: dashboard {uid} is not for customers (UNLISTED)", self.problems())
 
     def test_a_readme_with_alerts_says_what_they_mean(self):
         self.write(MANIFEST, readme=README.replace("## Alerts", "## Alerting"))
