@@ -333,7 +333,7 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "No traces yet",
+          "noValue": "No data",
           "decimals": 3
         },
         "overrides": []
@@ -573,6 +573,10 @@
               {
                 "id": "decimals",
                 "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -615,6 +619,10 @@
                 "value": {
                   "type": "color-text"
                 }
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -631,6 +639,10 @@
               {
                 "id": "decimals",
                 "value": 3
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
