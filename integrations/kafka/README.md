@@ -63,9 +63,153 @@ integration; their request rates are not covered.
   `/etc/default/alloy`).
 - The environment's name, for `ENVIRONMENT`.
 
-Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy, once per Kafka cluster. The cluster shows on the dashboard
-within a few minutes.
+## Set it up: an Alloy of its own
+
+Do not add this code to the `config.alloy` you already have. Alloy does not
+start while it cannot reach Kafka, so one wrong address, or Kafka being down
+when the machine restarts, would stop everything that Alloy sends. Below,
+a second, small Alloy reads only Kafka. When Kafka cannot be reached, only
+Kafka's numbers are missing, and that Alloy tries again until Kafka answers.
+
+You need an Alloy that already sends to Telopi, from **Connect** in the
+portal. First copy the code to an editor and fill in `KAFKA_ADDRESS`,
+`KAFKA_TOPICS`, `KAFKA_GROUPS` and `ENVIRONMENT`.
+
+Is Kafka's code in your `config.alloy` already? Take it out there and restart
+Alloy, then follow these steps.
+
+### On a Linux machine
+
+**1.** Save the filled-in code as `/etc/alloy/kafka.alloy`, for example with
+`sudo nano /etc/alloy/kafka.alloy`.
+
+**2.** Start the second Alloy. It uses the password you already gave the
+first one. Run this again after you change the code:
+
+```bash
+sudo tee /etc/systemd/system/telopi-kafka.service >/dev/null <<'UNIT'
+[Unit]
+Description=Telopi: an Alloy that reads only Kafka
+Wants=network-online.target
+After=network-online.target
+StartLimitInterval=0
+
+[Service]
+User=alloy
+EnvironmentFile=/etc/default/alloy
+StateDirectory=telopi-kafka
+WorkingDirectory=/var/lib/telopi-kafka
+ExecStart=/usr/bin/alloy run --server.http.listen-addr=127.0.0.1:12346 --storage.path=/var/lib/telopi-kafka /etc/alloy/kafka.alloy
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable telopi-kafka
+sudo systemctl restart telopi-kafka
+```
+
+**3.** Check it:
+
+```bash
+echo "Checking in two minutes."
+sudo true && sleep 120 && if curl -fs http://127.0.0.1:12346/-/ready >/dev/null; then
+  sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+else
+  echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
+  sudo journalctl -u telopi-kafka --since "5 minutes ago" --no-pager | grep -o "Error Init Kafka Client.*" | tail -n 1 | grep . || echo "no answer yet"
+fi
+```
+
+### With Docker Compose
+
+**1.** Save the filled-in code as `kafka.alloy` in the folder `telopi-alloy`,
+beside `compose.yaml`.
+
+**2.** Save this as `compose.override.yaml` in the same folder. Docker Compose
+reads it together with `compose.yaml`:
+
+```yaml
+services:
+  alloy-kafka:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: run --server.http.listen-addr=127.0.0.1:12398 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    env_file: .env
+    network_mode: host
+    volumes:
+      - ./kafka.alloy:/etc/alloy/config.alloy:ro
+```
+
+**3.** In that folder, start it. Run this again after you change the code:
+
+```bash
+docker compose up -d --force-recreate alloy-kafka
+```
+
+**4.** Check it, in the same folder:
+
+```bash
+echo "Checking in two minutes."
+docker compose ps alloy-kafka && sleep 120 && if curl -fs http://127.0.0.1:12398/-/ready >/dev/null; then
+  docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+else
+  echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
+  docker compose logs --since 5m alloy-kafka | grep -o "Error Init Kafka Client.*" | tail -n 1 | grep . || echo "no answer yet"
+fi
+```
+
+### In Kubernetes
+
+**1.** Save the filled-in code as `kafka.alloy`. `KAFKA_ADDRESS` is Kafka's
+address in the cluster, such as `kafka.shop.svc:9092`, not `localhost`.
+
+**2.** In the same folder, install the second Alloy. It uses the Secret
+`telopi-alloy` you already made. Run this again after you change the code:
+
+```bash
+kubectl --namespace telopi create configmap telopi-alloy-kafka --from-file=config.alloy=kafka.alloy \
+  --dry-run=client -o yaml | kubectl apply -f -
+helm upgrade --install alloy-kafka grafana/alloy --namespace telopi \
+  --set controller.type=deployment \
+  --set controller.replicas=1 \
+  --set crds.create=false \
+  --set alloy.configMap.create=false \
+  --set alloy.configMap.name=telopi-alloy-kafka \
+  --set alloy.configMap.key=config.alloy \
+  --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
+kubectl --namespace telopi rollout restart deployment/alloy-kafka
+```
+
+**3.** Check it:
+
+```bash
+if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m; then
+  sleep 90
+  kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+else
+  echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
+  kubectl --namespace telopi logs --selector app.kubernetes.io/instance=alloy-kafka -c alloy --tail=-1 --since=5m | grep -o "Error Init Kafka Client.*" | tail -n 1 | grep . || echo "no answer yet"
+fi
+```
+
+### What the reason means
+
+| It says | What is wrong, and what to do |
+| --- | --- |
+| `no such host` | The name in `KAFKA_ADDRESS` does not exist, or this machine does not know it. Check the spelling. |
+| `connection refused` | The machine is there, but Kafka does not listen on that port. Is Kafka running, and is the port right? |
+| `i/o timeout` or `no answer yet` | Nothing answers. The address is wrong, or a firewall is in between. Let this machine reach Kafka's port. |
+| `EOF` or something about `tls`, `SASL` or `authentication` | Kafka answers but does not let Alloy in. It wants a login or an encrypted connection: see *What you need*. |
+
+Correct the code or Kafka. If you changed the code, start the second Alloy
+again. If you did not, wait a few minutes: it tries again by itself. Once it
+reads Kafka, the cluster shows on the dashboard within a few minutes.
+
+For a second Kafka cluster, do the same again with other names (`kafka-2`
+for `kafka`) and, on Linux and Docker, another port.
 
 ## Alerts
 

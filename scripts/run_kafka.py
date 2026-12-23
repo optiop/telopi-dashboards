@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Runs the Kafka guide for real, after a platform's own steps (README, "Checks").
+
+  run_kafka.py linux-apt | linux-rpm | docker | kubernetes
+
+Alloy does not start while it cannot reach Kafka. So the guide gives Kafka an Alloy of its own, and
+this checks that the rest still arrives. It takes the commands from integrations/kafka/README.md:
+  1. the platform's steps, then the guide's with an address nothing answers: the check must give the
+     reason, and the platform's metrics must still arrive;
+  2. Kafka's code in the config.alloy of the platform, as the guide forbids: Alloy must not start.
+     If it does one day, the second Alloy is not needed any more;
+  3. the guide's again with Kafka's address: the check must say all is well, and Kafka's metrics arrive.
+Needs what run_platform.py needs, and starts a throwaway Kafka in Docker.
+"""
+import http.server
+import pathlib
+import re
+import sys
+import tempfile
+import threading
+import time
+
+import run_platform as rp
+
+KAFKA, IMAGE = "telopi-kafka-check", "apache/kafka-native:4.1.1"
+ALLOY = "grafana/alloy:v1.23.0"
+SECTIONS = {"linux": "On a Linux machine", "docker": "With Docker Compose", "kubernetes": "In Kubernetes"}
+
+
+def blocks(platform):
+    """[(language, code)] of the guide's part for this platform, in order."""
+    text = (rp.ROOT / "integrations" / "kafka" / "README.md").read_text(encoding="utf-8")
+    part = text.split(f"### {SECTIONS[platform]}\n", 1)[1].split("\n### ", 1)[0]
+    return re.findall(r"^```(\w+)\n(.*?)^```$", part, re.M | re.S)
+
+
+def snippet(ingest, address):
+    code = (rp.ROOT / "integrations" / "kafka" / "alloy.alloy").read_text(encoding="utf-8")
+    for name, value in {"INGEST_URL": ingest, "USERNAME": rp.USER, "ENVIRONMENT": rp.FIRST, "KAFKA_ADDRESS": address,
+                        "KAFKA_TOPICS": ".*", "KAFKA_GROUPS": ".*"}.items():
+        code = code.replace("${" + name + "}", value)
+    return code
+
+
+def guide(platform, address):
+    """Every block of the guide for this address, as the customer runs them; the output of the last, the check."""
+    folder, text = platform.cwd(platform.dir), ""
+    (folder / "kafka.alloy").write_text(snippet(platform.ingest, address), encoding="utf-8")
+    if platform.id == "linux":
+        rp.run("docker", "cp", str(folder / "kafka.alloy"), f"{rp.MACHINE}:/etc/alloy/kafka.alloy")
+        rp.run("docker", "exec", rp.MACHINE, "sh", "-c", "chown root:root /etc/alloy/kafka.alloy && chmod 644 /etc/alloy/kafka.alloy")
+    for language, code in blocks(platform.id):
+        if language == "yaml":
+            (folder / "compose.override.yaml").write_text(code, encoding="utf-8")
+            continue
+        script = folder / "kafka.sh"
+        script.write_text(code, encoding="utf-8")
+        if platform.id == "linux":
+            rp.run("docker", "cp", str(script), f"{rp.MACHINE}:/home/customer/kafka.sh")
+            rc, text = rp.terminal(["docker", "exec", "-it", "-u", "customer", rp.MACHINE, "bash", "/home/customer/kafka.sh"], rp.PASSWORD)
+        else:
+            rc, text = rp.terminal(["bash", str(script)], rp.PASSWORD, cwd=str(folder))
+        if rc != 0:
+            rp.problem(f"a command of the guide ended with {rc}: {code.splitlines()[0]}")
+    return text
+
+
+def together(platform):
+    """Whether one Alloy with the platform's code and Kafka's still runs after a minute, with an address nothing answers."""
+    with tempfile.TemporaryDirectory(prefix="telopi-steps-") as d:
+        config = pathlib.Path(d) / "config.alloy"
+        config.write_text(platform.fill("${SNIPPET}", rp.FIRST) + "\n" + snippet(platform.ingest, f"{rp.address()}:1"), encoding="utf-8")
+        rp.run("docker", "run", "-d", "--name", f"{KAFKA}-one", "-e", "TELOPI_PASSWORD=x", "-v", f"{config}:/etc/alloy/config.alloy:ro",
+               ALLOY, "run", "--storage.path=/tmp/alloy", "/etc/alloy/config.alloy")
+        for _ in range(60):
+            if rp.run("docker", "inspect", "-f", "{{.State.Running}}", f"{KAFKA}-one").stdout.strip() == "false":
+                return False
+            time.sleep(1)
+        return True
+
+
+def start_kafka(address):
+    rp.run("docker", "run", "-d", "--name", KAFKA, "-p", "9092:9092",
+           "-e", "KAFKA_NODE_ID=1", "-e", "KAFKA_PROCESS_ROLES=broker,controller",
+           "-e", "KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093",
+           "-e", f"KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://{address}:9092",
+           "-e", "KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER",
+           "-e", "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT",
+           "-e", "KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093",
+           "-e", "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1", IMAGE)
+    for _ in range(60):
+        if "Kafka Server started" in (r := rp.run("docker", "logs", KAFKA, check=False)).stdout + r.stderr:
+            return
+        time.sleep(1)
+    raise SystemExit("Kafka did not start")
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in (*rp.IMAGES, "docker", "kubernetes"):
+        raise SystemExit(__doc__)
+    server = http.server.ThreadingHTTPServer(("", 0), rp.Receiver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    rp.run("docker", "rm", "-f", rp.PROMETHEUS, KAFKA, check=False)
+    rp.run("docker", "run", "-d", "--name", rp.PROMETHEUS, "-p", "127.0.0.1:9099:9090", "prom/prometheus:v3.5.0",
+           "--config.file=/etc/prometheus/prometheus.yml", "--web.enable-remote-write-receiver")
+    platform = rp.Platform(sys.argv[1], f"http://{rp.address()}:{server.server_port}/c-test")
+    try:
+        platform.start()
+
+        print("Round 1: the platform's steps, then Kafka at an address nothing answers", flush=True)
+        platform.round(rp.FIRST, rp.PASSWORD, check=False)
+        text = guide(platform, f"{rp.address()}:1")
+        if "Alloy cannot read Kafka" not in text or "connection refused" not in text or "logs no error" in text:
+            rp.problem("the check does not say that Kafka refuses the connection")
+        if missing := rp.arrived(platform.metrics, rp.FIRST):
+            rp.problem(f"did not arrive while Kafka cannot be reached: {', '.join(missing)}")
+
+        print("Round 2: Kafka's code in the same Alloy, as the guide forbids", flush=True)
+        if together(platform):
+            rp.problem("one Alloy starts without Kafka now, so the guide need not give Kafka its own")
+
+        print("Round 3: the guide again, with Kafka's address", flush=True)
+        start_kafka(rp.address())
+        text = guide(platform, f"{rp.address()}:9092")
+        if "Alloy reads Kafka and logs no error." not in text:
+            rp.problem("the check does not say that Alloy reads Kafka")
+        if missing := rp.arrived(["kafka_brokers", *platform.metrics], rp.FIRST):
+            rp.problem(f"did not arrive with Kafka running: {', '.join(missing)}")
+    finally:
+        platform.stop()
+        rp.run("docker", "rm", "-f", rp.PROMETHEUS, KAFKA, f"{KAFKA}-one", check=False)
+    print(f"kafka on {sys.argv[1]}: {len(rp.problems)} problems, {len(rp.received)} requests received")
+    for p in rp.problems:
+        print(f"  - {p}")
+    sys.exit(bool(rp.problems))
+
+
+if __name__ == "__main__":
+    main()
