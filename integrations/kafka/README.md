@@ -225,20 +225,22 @@ lists the other ways to log in:
   sasl_password  = sys.env("KAFKA_PASSWORD")
 ```
 
-The password never goes in the code. Write this line, with the password, in a
-file with a text editor, and start the second Alloy again:
+The password never goes in the code. Put it in a file with a text editor, then
+start the second Alloy again.
 
-```txt
-KAFKA_PASSWORD=your-password
-```
-
-- **Linux:** in `/etc/default/telopi-kafka`, then
+- **Linux:** in `/etc/default/telopi-kafka`, the line
+  `KAFKA_PASSWORD='your-password'`. Then
   `sudo chmod 600 /etc/default/telopi-kafka`.
-- **Docker Compose:** in `kafka.env` beside `compose.yaml`, and write
+- **Docker Compose:** in `kafka.env` beside `compose.yaml`, the line
+  `KAFKA_PASSWORD='your-password'`. Then `chmod 600 kafka.env`, and write
   `env_file: [.env, kafka.env]` in `compose.override.yaml`.
-- **Kubernetes:** in `kafka.env`, then
-  `kubectl --namespace telopi create secret generic telopi-alloy-kafka --from-env-file=kafka.env`,
-  and delete the file.
+- **Kubernetes:** in `kafka.env`, the line `KAFKA_PASSWORD=your-password`,
+  here without quotes. Then run this, and delete the file:
+
+  ```bash
+  kubectl --namespace telopi create secret generic telopi-alloy-kafka --from-env-file=kafka.env \
+    --dry-run=client -o yaml | kubectl apply -f -
+  ```
 
 ### A second Kafka cluster
 
