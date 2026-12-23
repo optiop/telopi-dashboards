@@ -756,7 +756,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
+          "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
           "refId": "F",
           "instant": true,
           "range": false,
@@ -876,6 +876,18 @@
           "noValue": "No node, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1644,6 +1656,18 @@
           "noValue": "No pod on these nodes, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byRegexp",

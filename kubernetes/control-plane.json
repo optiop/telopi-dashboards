@@ -1069,6 +1069,18 @@
         "overrides": [
           {
             "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
               "id": "byName",
               "options": "Requests/s"
             },
@@ -2130,6 +2142,18 @@
           "noValue": "No CoreDNS metrics have arrived yet."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",

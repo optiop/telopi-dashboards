@@ -587,6 +587,18 @@
         "overrides": [
           {
             "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
               "id": "byName",
               "options": "Namespace"
             },
