@@ -19,6 +19,7 @@ MANIFEST = {
     "signals": ["metrics"],
     "check": {"datasource": "mimir", "query": "group(max_over_time(redis_up[1h]))"},
     "install": "alloy",
+    "dashboards": [{"uid": "telopi-redis", "title": "Redis"}],
     "alerts": "alerts/redis/mimir.yaml",
     "settings": [{"name": "REDIS_ADDRESS", "description": "Where Redis listens.", "example": "localhost:6379"}],
 }
@@ -98,6 +99,11 @@ class Catalog(unittest.TestCase):
         found = self.problems()
         self.assertTrue(any("alerts is a set's file that exists" in f for f in found))
         self.assertTrue(any("is titled 'Redis'" in f for f in found))
+
+    def test_only_a_deploy_source_has_no_dashboard(self):
+        self.write({k: v for k, v in MANIFEST.items() if k != "dashboards"})
+        self.assertIn("integrations/redis/integration.yaml: needs dashboards: a customer who sends this has something "
+                      "to look at (only a deploy source has none)", self.problems())
 
     def test_a_dashboards_list_is_its_whole_folder(self):
         (self.root / "redis" / "more.json").write_text('{"uid": "telopi-redis-more", "title": "More", "panels": []}')

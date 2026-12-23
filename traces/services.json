@@ -169,8 +169,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
@@ -218,7 +222,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "(100 * sum(rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval])) / sum(rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__rate_interval]))) or vector(0)",
+          "expr": "((100 * sum(rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval])) / sum(rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__rate_interval]))) or vector(0)) and on() (count(count_over_time(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range])) > 0)",
           "refId": "A",
           "legendFormat": "Errors",
           "instant": true,
@@ -233,8 +237,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -305,8 +313,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -321,7 +333,7 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "No traces yet",
+          "noValue": "No data",
           "decimals": 3
         },
         "overrides": []
@@ -362,7 +374,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(count by (service) (increase(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range]) > 0)) or vector(0)",
+          "expr": "(count(count by (service) (increase(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range]) > 0)) or vector(0)) and on() (count(count_over_time(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[$__range])) > 0)",
           "refId": "A",
           "legendFormat": "Services",
           "instant": true,
@@ -377,8 +389,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
@@ -557,6 +573,10 @@
               {
                 "id": "decimals",
                 "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -599,6 +619,10 @@
                 "value": {
                   "type": "color-text"
                 }
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -615,6 +639,10 @@
               {
                 "id": "decimals",
                 "value": 3
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },

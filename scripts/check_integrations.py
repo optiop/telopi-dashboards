@@ -171,6 +171,8 @@ def manifest_problems(rel, doc, folder, files, dashboards, root=ROOT):
     out += named_list(rel, "settings", doc["settings"], ["example"], FILLED) if "settings" in doc else []
     out += named_list(rel, "env", doc["env"], [], {PASSWORD_ENV}) if "env" in doc else []
 
+    if "dashboards" not in doc and doc.get("category") != "deploys":
+        out.append(f"{rel}: needs dashboards: a customer who sends this has something to look at (only a deploy source has none)")
     if "dashboards" in doc:
         listed = doc["dashboards"]
         if not isinstance(listed, list) or not listed or not all(
