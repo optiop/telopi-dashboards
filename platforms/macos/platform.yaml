@@ -1,10 +1,14 @@
+# Not offered since 2026-12-23 (PLT-372): hidden, so Connect and the docs do
+# not list it. To bring it back: status beta here, and - macos in ../index.yaml.
+# A Mac that already sends keeps sending, and its dashboard stays.
+#
 # macOS: Alloy's standalone binary for Apple silicon, run by launchd as a
 # daemon, with the Machines snippet (Alloy's unix exporter, which reads
 # macOS's own counters; no systemd or journald) as its configuration.
 id: macos
 name: macOS
 description: A Mac with Apple silicon, through Alloy run by launchd. Sends the Mac's CPU, memory, disks and network. In beta.
-status: beta
+status: hidden
 guide: integrations/machines/README.md
 collects: [machines]
 steps:

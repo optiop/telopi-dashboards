@@ -1,9 +1,9 @@
 # Every platform, each a folder here, in the order the portal's Connect page
-# shows its tiles (Telopi's ADR-0065). CI checks it names each folder once.
+# shows its tiles (Telopi's ADR-0065). CI checks it names each folder once,
+# but for a hidden one: macos, off since 2026-12-23 (PLT-372).
 - kubernetes
 - linux
 - docker
-- macos
 - windows
 - ecs
 - ansible
