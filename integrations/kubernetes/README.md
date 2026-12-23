@@ -12,10 +12,10 @@ already runs Alloy.
 
 Once a minute:
 
-- **kube-state-metrics**: each node and its condition, each pod with its
-  phase, containers waiting or restarted and why, requests and limits, and
-  each Deployment, StatefulSet, DaemonSet and Job with the pods it wants and
-  has.
+- **kube-state-metrics**: each node with its server type, region and
+  condition, each pod with its phase, containers waiting or restarted and
+  why, requests and limits, and each Deployment, StatefulSet, DaemonSet and
+  Job with the pods it wants and has.
 - **cAdvisor**, from each node's kubelet: containers' CPU, CPU throttling,
   memory in use and network traffic. Only these, to keep the series few.
 - **The kubelet**: how full each persistent volume is.
@@ -54,7 +54,17 @@ machine with `kubectl` and Helm pointed at the cluster:
 1. **The Helm charts** of kube-state-metrics (`prometheus-community`) and
    Alloy (`grafana`).
 2. **kube-state-metrics** in the namespace `telopi`:
-   `helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi`.
+
+   ```bash
+   helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi \
+     --set 'metricLabelsAllowlist[0]=nodes=[node.kubernetes.io/instance-type\,topology.kubernetes.io/region]'
+   ```
+
+   The setting sends each node's server type and region too
+   (`kube_node_labels`); everything else works without it. If you installed it
+   before without the setting, run this again. If you gave the chart settings
+   of your own, add `--reset-then-reuse-values` (Helm 3.14 or later), or Helm
+   drops them.
    The snippet finds it by the label
    `app.kubernetes.io/name=kube-state-metrics` and its port named `http`, as
    the chart sets them, in any namespace.

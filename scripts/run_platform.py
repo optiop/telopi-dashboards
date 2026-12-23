@@ -4,7 +4,8 @@
   run_platform.py linux-apt | linux-rpm | docker | kubernetes
 
 linux-*: in a throwaway container with systemd; docker: on this machine's Docker, in a temporary
-folder; kubernetes: on the current kubectl context, which must be a kind cluster. Needs Docker and
+folder; kubernetes: on the current kubectl context, which must be a kind cluster whose nodes have the
+two labels .github/workflows/platforms.yml gives them. Needs Docker and
 PyYAML. Each step runs in bash with a terminal, where the password is typed when it asks.
 
 Four rounds, since customers mistype, change their minds and sit behind firewalls:
@@ -44,7 +45,9 @@ MACHINE = "telopi-steps-machine"
 NODE = ["node_uname_info", "node_cpu_seconds_total", "node_load1", "node_memory_MemAvailable_bytes",
         "node_filesystem_avail_bytes", "node_network_receive_bytes_total"]
 KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas", "container_memory_working_set_bytes",
-        "container_cpu_usage_seconds_total"]
+        "container_cpu_usage_seconds_total",
+        # The server type and region, which platforms.yml gives kind's node.
+        'kube_node_labels{label_node_kubernetes_io_instance_type="kind",label_topology_kubernetes_io_region="local"}']
 # A machine with systemd, a user that may use sudo and nothing of Alloy's: what a fresh VM has.
 ADD_USER = "RUN useradd -m customer && echo 'customer ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/customer\n"
 IMAGES = {
@@ -135,7 +138,8 @@ def arrived(names, environment, seconds=180):
     while True:
         missing = []
         for name in names:
-            query = urllib.parse.quote(f'count(last_over_time({name}{{cluster="{environment}"}}[1m]))')
+            selector = f"{name[:-1]}," if name.endswith("}") else f"{name}{{"
+            query = urllib.parse.quote(f'count(last_over_time({selector}cluster="{environment}"}}[1m]))')
             with urllib.request.urlopen(f"http://127.0.0.1:9099/api/v1/query?query={query}", timeout=10) as r:
                 if not json.load(r)["data"]["result"]:
                     missing.append(name)
