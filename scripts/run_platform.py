@@ -44,7 +44,7 @@ PROMETHEUS = "telopi-steps-prometheus"
 MACHINE = "telopi-steps-machine"
 NODE = ["node_uname_info", "node_cpu_seconds_total", "node_load1", "node_memory_MemAvailable_bytes",
         "node_filesystem_avail_bytes", "node_network_receive_bytes_total"]
-KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas", "container_memory_working_set_bytes",
+KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas_available", "container_memory_working_set_bytes",
         "container_cpu_usage_seconds_total",
         # The server type and region, which platforms.yml gives kind's node.
         'kube_node_labels{label_node_kubernetes_io_instance_type="kind",label_topology_kubernetes_io_region="local"}']

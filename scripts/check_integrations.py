@@ -289,8 +289,19 @@ STATE_KEEP = re.compile(r'prometheus\.relabel "kubernetes_state" \{.*?regex\s*=\
 STATE_METRIC = re.compile(r"\bkube_[a-z0-9]+_[a-z0-9_]+")
 
 
+# What Telopi's resource advice reads: optiop/gaas, charts/tenant/files/resource-advice.py, which this
+# repository cannot see. Its kube_pod_(init_)?container_ patterns are written out. Change them together.
+ADVICE = """kube_node_labels kube_node_spec_taint kube_node_status_allocatable kube_persistentvolumeclaim_info
+kube_persistentvolumeclaim_resource_requests_storage_bytes kube_pod_container_resource_limits kube_pod_container_resource_requests
+kube_pod_container_status_last_terminated_reason kube_pod_container_status_restarts_total kube_pod_info kube_pod_init_container_info
+kube_pod_init_container_resource_limits kube_pod_init_container_resource_requests kube_pod_init_container_status_last_terminated_reason
+kube_pod_init_container_status_restarts_total kube_pod_owner kube_pod_spec_volumes_persistentvolumeclaims_info kube_pod_status_phase
+kube_replicaset_owner""".split()
+
+
 def state_problems(root):
-    """What a dashboard or alert reads of kube-state-metrics, and the Kubernetes snippet does not send."""
+    """What a dashboard, an alert, a tile's check, the steps' test or the advice reads of kube-state-metrics,
+    and the Kubernetes snippet does not send."""
     rel = "integrations/kubernetes/alloy.alloy"
     if not (root / rel).is_file():
         return []
@@ -298,8 +309,10 @@ def state_problems(root):
     if not keep:
         return [f'{rel}: prometheus.relabel "kubernetes_state" has no regex of what it keeps']
     out = []
-    for path in sorted([*root.glob("*/*.json"), *root.glob("alerts/*/mimir.yaml")]):
-        read = set(STATE_METRIC.findall(path.read_text(encoding="utf-8")))
+    advice = root / "resource advice"
+    for path in [advice, *sorted([*root.glob("*/*.json"), *root.glob("alerts/*/mimir.yaml"), *root.glob("integrations/*/integration.yaml"),
+                                  *root.glob("scripts/run_platform.py")])]:
+        read = set(ADVICE) if path == advice else set(STATE_METRIC.findall(path.read_text(encoding="utf-8")))
         out += [f"{path.relative_to(root).as_posix()}: reads {name}, which {rel} does not send; add it to the list there"
                 for name in sorted(read) if not re.fullmatch(keep[1], name)]
     return out
