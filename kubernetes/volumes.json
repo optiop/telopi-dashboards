@@ -327,7 +327,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "No kubelet volume data has arrived yet"
+          "noValue": "None reported"
         },
         "overrides": []
       },
@@ -404,7 +404,7 @@
             "mode": "thresholds"
           },
           "decimals": 1,
-          "noValue": "No kubelet volume data has arrived yet"
+          "noValue": "None reported"
         },
         "overrides": []
       },
@@ -908,7 +908,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No kubelet volume data has arrived yet",
+          "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here.",
           "max": 1,
           "min": 0,
           "thresholds": {
@@ -996,7 +996,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No kubelet volume data has arrived yet",
+          "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here.",
           "max": 1,
           "min": 0,
           "thresholds": {
@@ -1083,7 +1083,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No kubelet volume data has arrived yet",
+          "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here.",
           "thresholds": {
             "mode": "absolute",
             "steps": [

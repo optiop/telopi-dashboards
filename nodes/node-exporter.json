@@ -211,8 +211,7 @@
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0"
+          }
         },
         "overrides": []
       },
@@ -729,9 +728,22 @@
             "cellOptions": {
               "type": "auto"
             }
-          }
+          },
+          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1008,7 +1020,8 @@
           },
           "min": 0,
           "max": 100,
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
         },
         "overrides": []
       },
@@ -1075,7 +1088,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
         },
         "overrides": []
       },
@@ -1146,7 +1160,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 1
+          "decimals": 1,
+          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
         },
         "overrides": []
       },
@@ -1227,7 +1242,8 @@
           },
           "min": 0,
           "max": 100,
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
         },
         "overrides": []
       },
@@ -1305,7 +1321,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
         },
         "overrides": [
           {
@@ -1404,7 +1421,8 @@
               },
               "min": 0,
               "max": 100,
-              "decimals": 0
+              "decimals": 0,
+              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
             },
             "overrides": []
           },
@@ -1472,7 +1490,8 @@
               },
               "min": 0,
               "max": 100,
-              "decimals": 0
+              "decimals": 0,
+              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
             },
             "overrides": []
           },
@@ -1549,7 +1568,8 @@
               },
               "color": {
                 "mode": "palette-classic"
-              }
+              },
+              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
             },
             "overrides": [
               {
@@ -1653,7 +1673,8 @@
               },
               "color": {
                 "mode": "palette-classic"
-              }
+              },
+              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
             },
             "overrides": [
               {
@@ -1745,7 +1766,8 @@
                 "mode": "palette-classic"
               },
               "min": 0,
-              "decimals": 2
+              "decimals": 2,
+              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
             },
             "overrides": []
           },

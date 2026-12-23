@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of check_integrations.py: python3 scripts/check_integrations_test.py (needs PyYAML)"""
+import json
 import pathlib
 import shutil
 import sys
@@ -19,6 +20,7 @@ MANIFEST = {
     "signals": ["metrics"],
     "check": {"datasource": "mimir", "query": "group(max_over_time(redis_up[1h]))"},
     "install": "alloy",
+    "dashboards": [{"uid": "telopi-redis", "title": "Redis"}],
     "alerts": "alerts/redis/mimir.yaml",
     "settings": [{"name": "REDIS_ADDRESS", "description": "Where Redis listens.", "example": "localhost:6379"}],
 }
@@ -99,11 +101,24 @@ class Catalog(unittest.TestCase):
         self.assertTrue(any("alerts is a set's file that exists" in f for f in found))
         self.assertTrue(any("is titled 'Redis'" in f for f in found))
 
+    def test_only_a_deploy_source_has_no_dashboard(self):
+        self.write({k: v for k, v in MANIFEST.items() if k != "dashboards"})
+        self.assertIn("integrations/redis/integration.yaml: needs dashboards: a customer who sends this has something "
+                      "to look at (only a deploy source has none)", self.problems())
+
     def test_a_dashboards_list_is_its_whole_folder(self):
         (self.root / "redis" / "more.json").write_text('{"uid": "telopi-redis-more", "title": "More", "panels": []}')
         self.write(dict(MANIFEST, dashboards=[{"uid": "telopi-redis", "title": "Redis"}]))
         self.assertIn("integrations/redis/integration.yaml: lists every dashboard of redis/, and not telopi-redis-more",
                       self.problems())
+
+    def test_a_dashboard_customers_do_not_get_is_not_listed(self):
+        uid = "telopi-kubernetes-control-plane"
+        (self.root / "redis" / "more.json").write_text(json.dumps({"uid": uid, "title": "More", "panels": []}))
+        self.write(MANIFEST)
+        self.assertEqual(self.problems(), [])
+        self.write(dict(MANIFEST, dashboards=MANIFEST["dashboards"] + [{"uid": uid, "title": "More"}]))
+        self.assertIn(f"integrations/redis/integration.yaml: dashboard {uid} is not for customers (UNLISTED)", self.problems())
 
     def test_a_readme_with_alerts_says_what_they_mean(self):
         self.write(MANIFEST, readme=README.replace("## Alerts", "## Alerting"))

@@ -40,6 +40,9 @@ COMPONENT = re.compile(r'^\s*([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+)\s+"([^"]*
 # deploy source may look over a week, since deploys are rare.
 WINDOWS = {"deploys": ["[1h]", "[7d]"]}
 ALERTS = re.compile(r"alerts/([a-z][a-z0-9_]*)/(mimir|loki)\.yaml")
+# Dashboards no integration lists: what Connect sets up never sends their data, so
+# customers do not get them. Telopi's own clusters send it.
+UNLISTED = {"telopi-kubernetes-control-plane"}
 # What a README says, as these headings; Alerts only where the integration has a set.
 README_HEADINGS = ["## What it collects", "## What you need", "## Source and licence"]
 VISIBLE_KEYS = {"id", "name", "category", "description", "signals", "check", "install",
@@ -171,6 +174,8 @@ def manifest_problems(rel, doc, folder, files, dashboards, root=ROOT):
     out += named_list(rel, "settings", doc["settings"], ["example"], FILLED) if "settings" in doc else []
     out += named_list(rel, "env", doc["env"], [], {PASSWORD_ENV}) if "env" in doc else []
 
+    if "dashboards" not in doc and doc.get("category") != "deploys":
+        out.append(f"{rel}: needs dashboards: a customer who sends this has something to look at (only a deploy source has none)")
     if "dashboards" in doc:
         listed = doc["dashboards"]
         if not isinstance(listed, list) or not listed or not all(
@@ -183,6 +188,8 @@ def manifest_problems(rel, doc, folder, files, dashboards, root=ROOT):
                 if d["uid"] not in dashboards:
                     out.append(f"{rel}: there is no dashboard with uid {d['uid']}")
                     continue
+                if d["uid"] in UNLISTED:
+                    out.append(f"{rel}: dashboard {d['uid']} is not for customers (UNLISTED)")
                 where, title = dashboards[d["uid"]]
                 folders.add(where)
                 if d["title"] != title:
@@ -190,7 +197,8 @@ def manifest_problems(rel, doc, folder, files, dashboards, root=ROOT):
             if len(folders) > 1:
                 out.append(f"{rel}: its dashboards are one set, one folder; these are in {', '.join(sorted(folders))}")
             for where in folders:
-                missing = sorted(u for u, (f, _) in dashboards.items() if f == where and u not in {d["uid"] for d in listed})
+                missing = sorted(u for u, (f, _) in dashboards.items()
+                                 if f == where and u not in UNLISTED and u not in {d["uid"] for d in listed})
                 out += [f"{rel}: lists every dashboard of {where}/, and not {u}" for u in missing]
 
     if "README.md" not in files:

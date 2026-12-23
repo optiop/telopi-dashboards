@@ -143,7 +143,7 @@
         "x": 0,
         "y": 1
       },
-      "description": "Servers the exporter could query at the last scrape.",
+      "description": "Servers that answered at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -154,7 +154,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (pg_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 1)",
+          "expr": "sum(max by (cluster, instance) (pg_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 1)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -168,15 +168,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -208,7 +211,7 @@
         "x": 4,
         "y": 1
       },
-      "description": "Servers the exporter could not query at the last scrape.",
+      "description": "Servers that did not answer at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -219,7 +222,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (pg_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 0)",
+          "expr": "sum(max by (cluster, instance) (pg_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -233,8 +236,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -245,7 +252,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -302,16 +308,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0",
-          "decimals": 0
+          }
         },
         "overrides": []
       },
@@ -335,14 +343,14 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Most connections used",
+      "title": "Connections used",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 12,
         "y": 1
       },
-      "description": "The highest share of max_connections in use on any selected server.",
+      "description": "Open connections as a share of the most the server allows (max_connections), on the fullest server. At 100% new connections are refused.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -367,8 +375,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -383,7 +395,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -440,15 +451,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0"
+          }
         },
         "overrides": []
       },
@@ -472,14 +486,14 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Size",
+      "title": "Disk space used",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 20,
         "y": 1
       },
-      "description": "The size on disk of every database of the selected servers.",
+      "description": "The size on disk of every database on the selected servers.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -504,15 +518,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0"
+          }
         },
         "overrides": []
       },
@@ -592,7 +609,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -604,7 +622,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -615,7 +635,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Connections used",
+      "title": "Connection limit used, by server",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -659,7 +679,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "max": 100
+          "max": 100,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -671,7 +692,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -750,7 +773,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -773,7 +797,7 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Rows",
+      "title": "Rows read and written",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -852,7 +876,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -875,14 +900,14 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Cache hit ratio",
+      "title": "Reads answered from memory",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
         "y": 23
       },
-      "description": "Share of block reads served from shared buffers, per database. Under about 99% on a busy database, shared_buffers or memory may be too small.",
+      "description": "Share of reads PostgreSQL answered from memory (shared_buffers) instead of disk, per database. Under about 99% on a busy database, shared_buffers may be too small. No line while nothing is read.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -919,7 +944,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "max": 1
+          "max": 1,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -931,7 +957,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -949,7 +977,7 @@
         "x": 12,
         "y": 23
       },
-      "description": "Deadlocks, and queries cancelled by a conflict with recovery on a replica, per database.",
+      "description": "Deadlocks: queries that waited on each other until PostgreSQL stopped one. Conflicts: queries a replica cancelled to keep up with its primary. Per database.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -997,7 +1025,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1033,7 +1062,7 @@
     {
       "id": 17,
       "type": "timeseries",
-      "title": "Locks by mode",
+      "title": "Locks held, by kind",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1076,7 +1105,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1088,7 +1118,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1142,7 +1174,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1154,7 +1187,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1208,7 +1243,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1220,7 +1256,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1231,14 +1269,14 @@
     {
       "id": 20,
       "type": "timeseries",
-      "title": "Temporary files written",
+      "title": "Data spilled to disk",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
         "y": 40
       },
-      "description": "Bytes per second that queries spill to temporary files, per database: sorts and hashes larger than work_mem.",
+      "description": "Bytes per second that queries write to temporary files because a sort or a join does not fit in work_mem, per database.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -1274,7 +1312,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1286,7 +1325,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",

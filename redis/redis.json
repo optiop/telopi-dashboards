@@ -143,7 +143,7 @@
         "x": 0,
         "y": 1
       },
-      "description": "Redis instances the exporter could reach at the last scrape.",
+      "description": "Redis servers that answered at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -154,7 +154,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (redis_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 1)",
+          "expr": "sum(max by (cluster, instance) (redis_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 1)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -168,15 +168,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -208,7 +211,7 @@
         "x": 4,
         "y": 1
       },
-      "description": "Redis instances the exporter could not reach at the last scrape.",
+      "description": "Redis servers that did not answer at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -219,7 +222,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (redis_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 0)",
+          "expr": "sum(max by (cluster, instance) (redis_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -233,8 +236,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -245,7 +252,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -302,16 +308,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0",
-          "decimals": 0
+          }
         },
         "overrides": []
       },
@@ -335,14 +343,14 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Fullest memory",
+      "title": "Memory limit used",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 12,
         "y": 1
       },
-      "description": "The highest share of maxmemory in use, of instances that set one.",
+      "description": "Memory in use as a share of maxmemory, on the fullest server. Shows no data when no server sets maxmemory.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -367,8 +375,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -383,7 +395,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -440,15 +451,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0"
+          }
         },
         "overrides": []
       },
@@ -504,16 +518,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0",
-          "decimals": 0
+          }
         },
         "overrides": []
       },
@@ -593,7 +609,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -605,7 +622,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -616,7 +635,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Hit ratio",
+      "title": "Lookups that found their key",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -660,7 +679,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "max": 1
+          "max": 1,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -672,7 +692,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -726,7 +748,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -738,7 +761,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -792,7 +817,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -804,7 +830,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -883,7 +911,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -961,7 +990,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -1052,7 +1082,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -1118,7 +1149,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -1130,7 +1162,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1196,7 +1230,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -1262,7 +1297,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Redis."
         },
         "overrides": []
       },
@@ -1274,7 +1310,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",

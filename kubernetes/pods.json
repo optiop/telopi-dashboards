@@ -1428,7 +1428,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 3
+          "decimals": 3,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1658,7 +1659,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1795,7 +1797,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "Connect's Kubernetes setup does not send this."
         },
         "overrides": [
           {
@@ -1907,7 +1910,8 @@
           },
           "color": {
             "mode": "palette-classic"
-          }
+          },
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1999,7 +2003,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No dropped packets, or no cAdvisor data has arrived yet."
+          "noValue": "Connect's Kubernetes setup does not send this."
         },
         "overrides": []
       },

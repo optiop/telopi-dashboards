@@ -1264,7 +1264,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1425,7 +1426,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1567,7 +1569,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -2010,9 +2013,22 @@
             "cellOptions": {
               "type": "auto"
             }
-          }
+          },
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -2287,9 +2303,22 @@
                 "cellOptions": {
                   "type": "auto"
                 }
-              }
+              },
+              "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
             },
             "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/.*/"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  }
+                ]
+              },
               {
                 "matcher": {
                   "id": "byName",
@@ -2575,9 +2604,22 @@
                 "cellOptions": {
                   "type": "auto"
                 }
-              }
+              },
+              "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here."
             },
             "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/.*/"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  }
+                ]
+              },
               {
                 "matcher": {
                   "id": "byName",

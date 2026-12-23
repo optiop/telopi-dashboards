@@ -1135,7 +1135,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1268,7 +1269,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1429,7 +1431,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -2091,7 +2094,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No kubelet data"
+          "noValue": "Connect's Kubernetes setup does not send this."
         },
         "overrides": []
       },

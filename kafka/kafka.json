@@ -143,7 +143,7 @@
         "x": 0,
         "y": 1
       },
-      "description": "Brokers in the selected clusters, as the cluster's metadata lists them.",
+      "description": "Brokers now in the selected Kafka clusters.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -168,15 +168,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -233,15 +236,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -298,16 +304,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0",
-          "decimals": 0
+          }
         },
         "overrides": []
       },
@@ -331,14 +339,14 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Under-replicated",
+      "title": "Missing copies",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 12,
         "y": 1
       },
-      "description": "Partitions with fewer in-sync replicas than replicas: a broker is down or behind.",
+      "description": "Partitions with fewer up-to-date copies than they should have (under-replicated): a broker is down or behind.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -363,8 +371,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -375,7 +387,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -427,20 +438,23 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "mps",
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -465,14 +479,14 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Consumer lag",
+      "title": "Messages waiting",
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 20,
         "y": 1
       },
-      "description": "Messages written but not yet consumed, every consumer group.",
+      "description": "Messages written but not yet read, over every consumer group (consumer lag).",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -497,16 +511,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0",
-          "decimals": 0
+          }
         },
         "overrides": []
       },
@@ -571,7 +587,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "mps",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -586,7 +602,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -598,7 +615,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -637,7 +656,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "mps",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -652,7 +671,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No consumer group, or no data yet. In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -664,7 +684,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -688,14 +710,14 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Lag by consumer group",
+      "title": "Messages waiting, by consumer group",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
         "y": 15
       },
-      "description": "Messages written but not yet consumed, per consumer group and topic. Lag that keeps growing means consumers fall behind.",
+      "description": "Messages written but not yet read, per consumer group and topic (consumer lag). A number that keeps growing means the consumers fall behind.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -731,7 +753,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No consumer group, or no data yet. In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -743,7 +766,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -797,7 +822,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No consumer group, or no data yet. In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -809,7 +835,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -833,7 +861,7 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Under-replicated partitions",
+      "title": "Partitions missing a copy, by topic",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -876,7 +904,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -888,7 +917,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -899,14 +930,14 @@
     {
       "id": 16,
       "type": "timeseries",
-      "title": "In-sync replicas",
+      "title": "Copies up to date",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
         "y": 24
       },
-      "description": "Replicas in sync with their leader, against all replicas, every partition.",
+      "description": "Copies of every partition that are up to date with their leader (in sync), against all copies.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -954,7 +985,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -1020,7 +1052,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -1032,7 +1065,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
