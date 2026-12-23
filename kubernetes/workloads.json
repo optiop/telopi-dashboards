@@ -791,9 +791,22 @@
             "cellOptions": {
               "type": "auto"
             }
-          }
+          },
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -945,6 +958,18 @@
           "noValue": "Nothing to look at, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1145,7 +1170,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1373,7 +1399,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1657,7 +1684,8 @@
               "color": {
                 "mode": "palette-classic"
               },
-              "min": 0
+              "min": 0,
+              "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
             },
             "overrides": []
           },
@@ -1723,7 +1751,8 @@
               "color": {
                 "mode": "palette-classic"
               },
-              "min": 0
+              "min": 0,
+              "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
             },
             "overrides": []
           },
@@ -1845,9 +1874,22 @@
                 "cellOptions": {
                   "type": "auto"
                 }
-              }
+              },
+              "noValue": "No jobs, or no kube-state-metrics data has arrived yet."
             },
             "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/.*/"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  }
+                ]
+              },
               {
                 "matcher": {
                   "id": "byName",

@@ -75,6 +75,24 @@ class CheckTest(unittest.TestCase):
                 else:
                     self.assertTrue(any(expected in p for p in self.problems()), self.problems())
 
+    def test_an_empty_chart_says_why(self):
+        def panel(kind, no_value=None, cells=None):
+            overrides = [{"matcher": {"id": "byRegexp", "options": "/.*/"}, "properties": [{"id": "noValue", "value": cells}]}] if cells else []
+            return {"type": kind, "title": "Heap", "fieldConfig": {"defaults": {"noValue": no_value} if no_value else {}, "overrides": overrides}}
+        for panels, expected in (
+            ([panel("timeseries", "No data yet?")], None),
+            ([panel("table", "No data yet?", "-")], None),
+            ([panel("timeseries")], "does not say why it is empty"),
+            ([{"type": "row", "panels": [panel("table")]}], "does not say why it is empty"),
+            ([panel("table", "No data yet?")], "fills an empty cell"),
+        ):
+            with self.subTest(expected=expected):
+                self.write("a/one.json", {**dashboard("one"), "panels": panels})
+                if expected is None:
+                    self.assertEqual(self.problems(), [])
+                else:
+                    self.assertTrue(any(expected in p for p in self.problems()), self.problems())
+
     def test_a_uid_is_unique(self):
         self.write("a/one.json", dashboard("same"))
         self.write("b/two.json", dashboard("same"))

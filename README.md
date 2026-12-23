@@ -94,6 +94,10 @@ customers have it, so add the folder and the platform's change together.
   0 says so in its query: `sum(<metric> == bool 0)`, not `count(<metric> == 0)`.
   Where only `or vector(0)` will do, AND it with the source's own metric:
   `(… or vector(0)) and on() (count(<metric>) > 0)`.
+- **Empty says why.** A chart or table's *No value* text tells a customer what
+  to do (`No data yet? In the Telopi portal, open Integrations > Redis.`), or
+  that the setup does not send this. Grafana also puts a table's text in each
+  empty cell, so a table has an override of every column with *No value* `-`.
 - **Plain words.** A title says what the number means to someone who does not
   run the system; the technical name goes in the description. A stat's title
   fits a laptop: about 17 characters where it is a sixth of the width.

@@ -609,7 +609,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -678,7 +679,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "max": 100
+          "max": 100,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -771,7 +773,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -873,7 +876,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -940,7 +944,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "max": 1
+          "max": 1,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1020,7 +1025,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1099,7 +1105,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1167,7 +1174,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1235,7 +1243,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },
@@ -1303,7 +1312,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > PostgreSQL."
         },
         "overrides": []
       },

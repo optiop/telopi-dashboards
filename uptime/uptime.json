@@ -110,7 +110,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No site added yet"
         },
         "overrides": []
       },
@@ -181,7 +182,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No site added yet"
         },
         "overrides": []
       },
@@ -257,7 +259,8 @@
           "decimals": 2,
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No site added yet"
         },
         "overrides": []
       },
@@ -333,7 +336,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No site added yet"
         },
         "overrides": []
       },
@@ -496,9 +500,22 @@
         "defaults": {
           "custom": {
             "filterable": true
-          }
+          },
+          "noValue": "No data yet? Add a site on the Telopi portal's Uptime page."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -861,7 +878,8 @@
             "pointSize": 4,
             "lineInterpolation": "smooth"
           },
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No data yet? Add a site on the Telopi portal's Uptime page."
         },
         "overrides": []
       },
