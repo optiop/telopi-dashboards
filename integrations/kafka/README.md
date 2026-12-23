@@ -53,10 +53,7 @@ integration; their request rates are not covered.
   kafka-acls.sh --bootstrap-server localhost:9092 --add --allow-principal User:telopi --operation Describe --group '*'
   ```
 
-  With SASL or TLS, add the matching arguments of
-  [`prometheus.exporter.kafka`](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.kafka/)
-  (`use_sasl`, `sasl_username`, `use_tls` and so on), and read the password
-  with `sys.env`, never written in the file.
+  With SASL or TLS, see *If Kafka wants a login* below.
 - An ingest key from the Ingest keys page of the Telopi portal. Its username
   is in the snippet; set its password in the environment variable
   `TELOPI_PASSWORD` of the Alloy service (for systemd, in
@@ -97,8 +94,9 @@ StartLimitInterval=0
 [Service]
 User=alloy
 EnvironmentFile=/etc/default/alloy
-StateDirectory=telopi-kafka
-WorkingDirectory=/var/lib/telopi-kafka
+EnvironmentFile=-/etc/default/telopi-kafka
+PermissionsStartOnly=true
+ExecStartPre=/usr/bin/install -d -o alloy -g alloy /var/lib/telopi-kafka
 ExecStart=/usr/bin/alloy run --server.http.listen-addr=127.0.0.1:12346 --storage.path=/var/lib/telopi-kafka /etc/alloy/kafka.alloy
 Restart=always
 RestartSec=30
@@ -106,6 +104,7 @@ RestartSec=30
 [Install]
 WantedBy=multi-user.target
 UNIT
+sudo chmod 644 /etc/alloy/kafka.alloy
 sudo systemctl daemon-reload
 sudo systemctl enable telopi-kafka
 sudo systemctl restart telopi-kafka
@@ -119,7 +118,7 @@ sudo true && sleep 120 && if curl -fs http://127.0.0.1:12346/-/ready >/dev/null;
   sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
-  sudo journalctl -u telopi-kafka --since "5 minutes ago" --no-pager | grep -o "Error Init Kafka Client.*" | tail -n 1 | grep . || echo "no answer yet"
+  sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
 fi
 ```
 
@@ -157,7 +156,7 @@ docker compose ps alloy-kafka && sleep 120 && if curl -fs http://127.0.0.1:12398
   docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
-  docker compose logs --since 5m alloy-kafka | grep -o "Error Init Kafka Client.*" | tail -n 1 | grep . || echo "no answer yet"
+  docker compose logs --since 5m alloy-kafka | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
 fi
 ```
 
@@ -179,7 +178,9 @@ helm upgrade --install alloy-kafka grafana/alloy --namespace telopi \
   --set alloy.configMap.create=false \
   --set alloy.configMap.name=telopi-alloy-kafka \
   --set alloy.configMap.key=config.alloy \
-  --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
+  --set 'alloy.envFrom[0].secretRef.name=telopi-alloy' \
+  --set 'alloy.envFrom[1].secretRef.name=telopi-alloy-kafka' \
+  --set 'alloy.envFrom[1].secretRef.optional=true'
 kubectl --namespace telopi rollout restart deployment/alloy-kafka
 ```
 
@@ -191,7 +192,8 @@ if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m
   kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
-  kubectl --namespace telopi logs --selector app.kubernetes.io/instance=alloy-kafka -c alloy --tail=-1 --since=5m | grep -o "Error Init Kafka Client.*" | tail -n 1 | grep . || echo "no answer yet"
+  newest="$(kubectl --namespace telopi get pods --selector app.kubernetes.io/instance=alloy-kafka --sort-by=.metadata.creationTimestamp --output name | tail -n 1)"
+  kubectl --namespace telopi logs "$newest" -c alloy | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
 fi
 ```
 
@@ -202,14 +204,47 @@ fi
 | `no such host` | The name in `KAFKA_ADDRESS` does not exist, or this machine does not know it. Check the spelling. |
 | `connection refused` | The machine is there, but Kafka does not listen on that port. Is Kafka running, and is the port right? |
 | `i/o timeout` or `no answer yet` | Nothing answers. The address is wrong, or a firewall is in between. Let this machine reach Kafka's port. |
-| `EOF` or something about `tls`, `SASL` or `authentication` | Kafka answers but does not let Alloy in. It wants a login or an encrypted connection: see *What you need*. |
+| `EOF` or something about `tls`, `SASL` or `authentication` | Kafka answers but does not let Alloy in. It wants a login or an encrypted connection: see below. |
+| Anything else, with a line number such as `kafka.alloy:6:1` | The code has a mistake at that line, here line 6. Compare it with the code in the portal. |
 
 Correct the code or Kafka. If you changed the code, start the second Alloy
 again. If you did not, wait a few minutes: it tries again by itself. Once it
 reads Kafka, the cluster shows on the dashboard within a few minutes.
 
-For a second Kafka cluster, do the same again with other names (`kafka-2`
-for `kafka`) and, on Linux and Docker, another port.
+### If Kafka wants a login
+
+In the code, add these lines below `kafka_uris`, with your user name. Add
+`use_tls = true` if the connection is encrypted; the
+[reference](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.kafka/)
+lists the other ways to log in:
+
+```alloy
+  use_sasl       = true
+  sasl_mechanism = "scram-sha512"
+  sasl_username  = "telopi"
+  sasl_password  = sys.env("KAFKA_PASSWORD")
+```
+
+The password never goes in the code. Write this line, with the password, in a
+file with a text editor, and start the second Alloy again:
+
+```txt
+KAFKA_PASSWORD=your-password
+```
+
+- **Linux:** in `/etc/default/telopi-kafka`, then
+  `sudo chmod 600 /etc/default/telopi-kafka`.
+- **Docker Compose:** in `kafka.env` beside `compose.yaml`, and write
+  `env_file: [.env, kafka.env]` in `compose.override.yaml`.
+- **Kubernetes:** in `kafka.env`, then
+  `kubectl --namespace telopi create secret generic telopi-alloy-kafka --from-env-file=kafka.env`,
+  and delete the file.
+
+### A second Kafka cluster
+
+Do the same again with `kafka-2` in place of `kafka` in every name, and, on
+Linux and Docker, another port than 12346 or 12398. With Docker Compose, add
+the second service to the same `compose.override.yaml`, below the first.
 
 ## Alerts
 

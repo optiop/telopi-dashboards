@@ -7,7 +7,7 @@ Alloy does not start while it cannot reach Kafka. So the guide gives Kafka an Al
 this checks that the rest still arrives. It takes the commands from integrations/kafka/README.md:
   1. the platform's steps, then the guide's with an address nothing answers: the check must give the
      reason, and the platform's metrics must still arrive;
-  2. Kafka's code in the config.alloy of the platform, as the guide forbids: Alloy must not start.
+  2. Kafka's code in one Alloy with other code, as the guide forbids: Alloy must not start.
      If it does one day, the second Alloy is not needed any more;
   3. the guide's again with Kafka's address: the check must say all is well, and Kafka's metrics arrive.
 Needs what run_platform.py needs, and starts a throwaway Kafka in Docker.
@@ -42,13 +42,16 @@ def snippet(ingest, address):
     return code
 
 
-def guide(platform, address):
+def guide(platform, address, broken=False):
     """Every block of the guide for this address, as the customer runs them; the output of the last, the check."""
     folder, text = platform.cwd(platform.dir), ""
-    (folder / "kafka.alloy").write_text(snippet(platform.ingest, address), encoding="utf-8")
+    code = snippet(platform.ingest, address)
+    if broken:
+        code = code.replace("kafka_uris", "kafka_urls")
+    (folder / "kafka.alloy").write_text(code, encoding="utf-8")
     if platform.id == "linux":
         rp.run("docker", "cp", str(folder / "kafka.alloy"), f"{rp.MACHINE}:/etc/alloy/kafka.alloy")
-        rp.run("docker", "exec", rp.MACHINE, "sh", "-c", "chown root:root /etc/alloy/kafka.alloy && chmod 644 /etc/alloy/kafka.alloy")
+        rp.run("docker", "exec", rp.MACHINE, "sh", "-c", "chown root:root /etc/alloy/kafka.alloy && chmod 600 /etc/alloy/kafka.alloy")
     for language, code in blocks(platform.id):
         if language == "yaml":
             (folder / "compose.override.yaml").write_text(code, encoding="utf-8")
@@ -66,14 +69,21 @@ def guide(platform, address):
 
 
 def together(platform):
-    """Whether one Alloy with the platform's code and Kafka's still runs after a minute, with an address nothing answers."""
+    """Whether one Alloy with the Machines code and Kafka's still runs after a minute, with an address nothing answers."""
+    # The Machines snippet on every platform: the Kubernetes one ends by itself outside a cluster.
+    machines = rp.collected_snippets(rp.ROOT)["machines"]
+    for name, value in {"INGEST_URL": platform.ingest, "USERNAME": rp.USER, "ENVIRONMENT": rp.FIRST}.items():
+        machines = machines.replace("${" + name + "}", value)
     with tempfile.TemporaryDirectory(prefix="telopi-steps-") as d:
         config = pathlib.Path(d) / "config.alloy"
-        config.write_text(platform.fill("${SNIPPET}", rp.FIRST) + "\n" + snippet(platform.ingest, f"{rp.address()}:1"), encoding="utf-8")
+        config.write_text(machines + "\n" + snippet(platform.ingest, f"{rp.address()}:1"), encoding="utf-8")
         rp.run("docker", "run", "-d", "--name", f"{KAFKA}-one", "-e", "TELOPI_PASSWORD=x", "-v", f"{config}:/etc/alloy/config.alloy:ro",
                ALLOY, "run", "--storage.path=/tmp/alloy", "/etc/alloy/config.alloy")
         for _ in range(60):
             if rp.run("docker", "inspect", "-f", "{{.State.Running}}", f"{KAFKA}-one").stdout.strip() == "false":
+                log = rp.run("docker", "logs", f"{KAFKA}-one")
+                if "Error Init Kafka Client" not in log.stdout + log.stderr:
+                    rp.problem("one Alloy ended for another reason than Kafka")
                 return False
             time.sleep(1)
         return True
@@ -118,6 +128,11 @@ def main():
         print("Round 2: Kafka's code in the same Alloy, as the guide forbids", flush=True)
         if together(platform):
             rp.problem("one Alloy starts without Kafka now, so the guide need not give Kafka its own")
+
+        print("A mistake in the code", flush=True)
+        text = guide(platform, f"{rp.address()}:1", broken=True)
+        if "Alloy cannot read Kafka" not in text or not re.search(r"Error: \S+\.alloy:\d+:\d+", text) or "no answer yet" in text:
+            rp.problem("the check does not show a mistake in the code, with its line")
 
         print("Round 3: the guide again, with Kafka's address", flush=True)
         start_kafka(rp.address())
