@@ -143,7 +143,7 @@
         "x": 0,
         "y": 1
       },
-      "description": "Nginx servers whose stub_status the exporter could read at the last scrape.",
+      "description": "Nginx servers that answered at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -154,7 +154,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (nginx_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 1)",
+          "expr": "sum(max by (cluster, instance) (nginx_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 1)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -168,15 +168,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -208,7 +211,7 @@
         "x": 4,
         "y": 1
       },
-      "description": "Nginx servers whose stub_status the exporter could not read at the last scrape.",
+      "description": "Nginx servers that did not answer at the last check.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -219,7 +222,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "count(max by (cluster, instance) (nginx_up{cluster=~\"$environment\", instance=~\"$instance\"}) == 0)",
+          "expr": "sum(max by (cluster, instance) (nginx_up{cluster=~\"$environment\", instance=~\"$instance\"}) == bool 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -233,8 +236,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -245,7 +252,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -273,7 +279,7 @@
       "title": "Requests",
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 5,
         "x": 8,
         "y": 1
       },
@@ -302,15 +308,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0"
+          }
         },
         "overrides": []
       },
@@ -337,8 +346,8 @@
       "title": "Active connections",
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 12,
+        "w": 5,
+        "x": 13,
         "y": 1
       },
       "description": "Open client connections, including idle keep-alive ones.",
@@ -366,16 +375,18 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#4e80ee",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "#4e80ee",
+                "value": 0
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "0",
-          "decimals": 0
+          }
         },
         "overrides": []
       },
@@ -402,8 +413,8 @@
       "title": "Dropped connections",
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 16,
+        "w": 6,
+        "x": 18,
         "y": 1
       },
       "description": "Connections accepted but not handled over the time range: Nginx ran out of worker_connections or another limit.",
@@ -431,8 +442,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -443,7 +458,6 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "0",
           "decimals": 0
         },
         "overrides": []
@@ -536,7 +550,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -602,7 +618,9 @@
             "mean",
             "max"
           ],
-          "showLegend": true
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -716,7 +734,7 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Accepted and handled",
+      "title": "New connections",
       "gridPos": {
         "h": 8,
         "w": 12,

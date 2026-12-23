@@ -9,6 +9,7 @@ import argparse
 import base64
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATASOURCES = {"gaas-loki": "loki", "gaas-mimir": "prometheus", "gaas-tempo": "tempo"}
 # Grafana's own: annotations, a panel reusing another's query, mixed panels.
 BUILT_IN = {"grafana", "-- Grafana --", "-- Dashboard --", "-- Mixed --"}
+# optiop/gaas names each customer's copy after the file (scripts/catalog-dashboards.py there).
+NAME = re.compile(r"[a-z][a-z0-9_-]*/[a-z][a-z0-9-]*\.json")
 
 
 def datasource_uids(node):
@@ -37,6 +40,30 @@ def datasource_uids(node):
             yield from datasource_uids(value)
 
 
+def empty_looks_empty(dashboard):
+    """Stats that would show a healthy number, or a status colour, where no data has arrived yet."""
+    for panel in dashboard["panels"]:
+        if not isinstance(panel, dict):
+            continue
+        yield from empty_looks_empty({"panels": panel.get("panels") or []})  # a closed row holds its own
+        if panel.get("type") != "stat":
+            continue
+        defaults = panel.get("fieldConfig", {}).get("defaults", {})
+        title = panel.get("title")
+        if str(defaults.get("noValue", "")).strip() == "0":
+            yield f"stat {title!r} shows 0 when it has no data; remove its noValue, and let its query return the 0"
+        for target in panel.get("targets") or []:
+            if "vector(0)" in target.get("expr", "") and "and on()" not in target["expr"]:
+                yield (f"stat {title!r} turns no data into 0 with vector(0); add `and on() (count(<its source metric>) > 0)`, "
+                       "so the 0 shows only once the source has sent something")
+        if (defaults.get("color", {}).get("mode", "thresholds") != "thresholds"
+                or panel.get("options", {}).get("colorMode") == "none"):
+            continue  # its thresholds colour nothing
+        steps = defaults.get("thresholds", {}).get("steps") or [{}]
+        if steps[0].get("color") != "text":
+            yield f"stat {title!r} is {steps[0].get('color')} when it has no data; its base colour is text, and the next step starts at 0"
+
+
 def git_show(root, ref, rel):
     shown = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=root, capture_output=True)
     return shown.stdout if shown.returncode == 0 else None
@@ -44,7 +71,7 @@ def git_show(root, ref, rel):
 
 def check(root, base=None):
     """Returns (problems, {path: dashboard}) for every JSON file under root."""
-    problems, dashboards, uids = [], {}, {}
+    problems, dashboards, uids, names = [], {}, {}, {}
     if base and subprocess.run(["git", "rev-parse", "--verify", "--quiet", base], cwd=root, capture_output=True).returncode:
         return [f"--base {base}: no such ref here"], dashboards
     for path in sorted(root.rglob("*.json")):
@@ -54,6 +81,11 @@ def check(root, base=None):
         if rel.count("/") != 1:
             problems.append(f"{rel}: a dashboard goes in its set's folder, <set>/<name>.json")
             continue
+        if not NAME.fullmatch(rel):
+            problems.append(f"{rel}: use lower-case letters, digits and hyphens, starting with a letter; customers' copies are named after the file")
+        if path.name in names:
+            problems.append(f"{rel}: {names[path.name]} has the same file name; customers' copies are named after the file")
+        names[path.name] = rel
         try:
             dashboard = json.loads(path.read_text(encoding="utf-8"))
         except (ValueError, UnicodeDecodeError) as error:
@@ -76,6 +108,7 @@ def check(root, base=None):
         for ds in sorted(set(datasource_uids(dashboard))):
             if ds not in DATASOURCES and ds not in BUILT_IN and not ds.startswith("$"):
                 problems.append(f"{rel}: datasource {ds!r} is not one every tenant has ({', '.join(DATASOURCES)})")
+        problems += [f"{rel}: {problem}" for problem in empty_looks_empty(dashboard)]
         old = git_show(root, base, rel) if base else None
         if old is not None:
             try:
