@@ -84,6 +84,10 @@ class Receiver(http.server.BaseHTTPRequestHandler):
             code = Receiver.refuse
         elif self.headers.get("Authorization") != want:
             code = 401
+        elif not body:  # a step asks whether the key is taken, with an empty request
+            self.send_response(400)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         elif self.path == "/c-test/mimir/api/v1/push":
             keep = {k: v for k, v in self.headers.items() if k.lower().startswith(("content-", "x-prometheus"))
                     and k.lower() != "content-length"}
@@ -174,7 +178,7 @@ class Platform:
 
     def round(self, environment, password, check=True, only_check=False):
         """Every step in order, in one terminal's folder; the output of the last, the check."""
-        cwd, text = self.dir, ""
+        cwd, text, self.said = self.dir, "", ""
         for i, step in enumerate(self.steps, 1):
             last = i == len(self.steps)
             if last and not check:
@@ -183,9 +187,6 @@ class Platform:
                 continue
             print(f"  step {i}: {step['title']}", flush=True)
             code = self.fill(step["code"], environment)
-            if step["language"] == "yaml":  # "Save this as compose.yaml in the same folder."
-                (cwd / "compose.yaml").write_text(code, encoding="utf-8")
-                continue
             # The next step starts in the folder this one ended in, as in the customer's terminal.
             script = self.dir / "step.sh"
             where = f"\ncode=$?\npwd > '{self.dir}/pwd'\nexit $code\n" if self.id == "docker" else ""
@@ -196,6 +197,7 @@ class Platform:
             else:
                 rc, text = terminal(["bash", str(script)], password, cwd=str(self.cwd(cwd)))
                 cwd = self.cwd(cwd)
+            self.said += text
             if rc != 0:
                 problem(f"step {i} ({step['title']}) ended with {rc}")
         return text
@@ -287,11 +289,15 @@ def main():
 
         print("Round 1: a wrong password", flush=True)
         text = platform.round(FIRST, WRONG)
+        if "WRONG KEY" not in platform.said or "Telopi takes your key" in platform.said:
+            problem("the step that asks for the password does not say that it is wrong")
         if "HTTP status 401" not in text or NOTHING not in text:
             problem("the check step does not show the 401 of a wrong password, and that nothing arrived")
 
         print("Round 2: every step again, the right password", flush=True)
         text = platform.round(FIRST, PASSWORD)
+        if "Telopi takes your key" not in platform.said or "WRONG KEY" in platform.said:
+            problem("the step that asks for the password does not say that Telopi takes the key")
         if not re.search(r"^Alloy's log shows no error\.$", text, re.M) or not re.search(ARRIVED, text, re.M):
             problem("the check step shows an error, or does not say that the data arrived, with the right password")
         if missing := arrived(platform.metrics, FIRST):

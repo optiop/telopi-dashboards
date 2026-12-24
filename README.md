@@ -348,6 +348,10 @@ Only a step's `code` is filled, and only with these:
   Secret (`--from-env-file=/dev/stdin`) or a Compose `.env`. So the password
   is in no shell history and no process list, and `${PASSWORD}`, a literal
   or `--from-literal` never appears in a step.
+- **The step that asks for the password says at once whether Telopi takes the
+  key** (Linux, Docker, Kubernetes): it stops on an empty password or a code
+  with no key's username, then sends an empty request to the metrics address.
+  A 401 is asked again for a minute, since a new key needs that long.
 - **A snippet a platform embeds** uses only `${INGEST_URL}`, `${USERNAME}`
   and `${ENVIRONMENT}`: Connect asks for nothing else.
 - **The last step tells whether the data arrived**: its title starts with

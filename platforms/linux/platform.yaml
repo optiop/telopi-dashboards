@@ -9,36 +9,44 @@ collects: [machines]
 steps:
   - title: Install and start Alloy
     text: >-
-      Run this on the machine, as a user that may use sudo, and paste your
-      ingest key's password when it asks: it is not shown, and it goes in no
-      command, so not in your shell's history. It adds Grafana's package
-      repository (apt on Debian and Ubuntu, dnf or yum on Red Hat, Amazon
-      Linux and Fedora), installs Alloy as the alloy service, writes its
-      configuration to /etc/alloy/config.alloy and the password to
-      /etc/default/alloy, which only root reads, and starts it. Run it again
-      to change the configuration or the password; a newer Alloy's default
-      files never replace yours.
+      Run this on the machine, as root or a user that may use sudo, and
+      paste your ingest key's password when it asks: it is not shown, and it
+      goes in no command, so not in your shell's history. The last line says
+      whether all went well and whether Telopi takes your key. It adds
+      Grafana's package repository (apt on Debian and Ubuntu, dnf or yum on
+      Red Hat, Amazon Linux and Fedora), installs Alloy as the alloy
+      service, writes its configuration to /etc/alloy/config.alloy and the
+      password to /etc/default/alloy, which only root reads, and starts it.
+      Run it again to change the configuration or the password; a newer
+      Alloy's default files never replace yours.
     language: bash
     code: |
-      sudo bash -s <<'TELOPI'
+      $(sh -c 'command -v sudo') bash -s <<'TELOPI'
       set -euo pipefail
+      case '${USERNAME}' in
+        YOUR_*|'<'*) echo "STOPPED: this code has no ingest key yet. Choose or create one at the top of Connect's page, then copy this step again."; exit 1 ;;
+      esac
+      [ "$(id -u)" = 0 ] || { echo "STOPPED: this needs root. Sign in as root, then run this step again."; exit 1; }
+      trap 'echo "NOT FINISHED: an error above is the reason. If it says Could not get lock, the machine is updating itself: run this step again in some minutes."' ERR
 
       # The password, from the terminal: it goes in no command.
       read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
       echo
+      [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
 
       # Grafana's package repository, and Alloy from it. bash reads this script
       # from stdin, so nothing may read stdin or prompt: an upgrade keeps your
       # changed files and puts the package's new defaults beside them.
       if command -v apt-get >/dev/null; then
         export DEBIAN_FRONTEND=noninteractive
-        apt-get update -q </dev/null
-        apt-get install -yq curl gpg </dev/null
+        # Another repository of this machine may be broken; that is no reason to stop.
+        apt-get update -q </dev/null || true
+        apt-get install -yq -o DPkg::Lock::Timeout=300 curl gpg </dev/null
         mkdir -p /etc/apt/keyrings
         curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg
         echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
-        apt-get update -q </dev/null
-        apt-get install -yq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold alloy </dev/null
+        apt-get update -q </dev/null || true
+        apt-get install -yq -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold alloy </dev/null
       elif command -v dnf >/dev/null || command -v yum >/dev/null; then
         cat > /etc/yum.repos.d/grafana.repo <<'REPO'
       [grafana]
@@ -80,6 +88,26 @@ steps:
       systemctl daemon-reload
       systemctl enable alloy
       systemctl restart alloy
+
+      # Telopi says at once whether it takes this key: an empty request, and
+      # only a new key's first minute is waited for. The password is in no command.
+      answer=000
+      for try in 1 2 3 4 5 6 7; do
+        answer="$(printf 'user = "%s:%s"\n' '${USERNAME}' "$TELOPI_PASSWORD" |
+          curl -s -K - --noproxy '*' --max-time 10 -o /dev/null -w '%{http_code}' -d '' '${INGEST_URL}/mimir/api/v1/push' || true)"
+        [ "$answer" = 401 ] || break
+        [ "$try" != 1 ] || echo "Telopi does not take this key yet. A new key needs up to a minute: trying again."
+        [ "$try" = 7 ] || sleep 10
+      done
+      echo
+      sleep 5
+      systemctl is-active -q alloy || { echo "NOT FINISHED: Alloy started and stopped again. This shows why: journalctl -u alloy -n 50"; exit 1; }
+      case "$answer" in
+        401) echo "WRONG KEY: Telopi does not take this username and password (401). The username here is ${USERNAME}: paste the password of that key, or make a new key, and run this step again." ;;
+        000) echo "ALLOY RUNS, BUT THIS MACHINE CANNOT REACH TELOPI. Let it open HTTPS connections to ${INGEST_URL}, then run the next step." ;;
+        404|5*) echo "ALLOY RUNS, but Telopi answered $answer. Run the next step; it says whether your data arrives." ;;
+        *) echo "Done: Alloy runs, and Telopi takes your key. Go on with the next step." ;;
+      esac
       TELOPI
   # The last lines come from Alloy's own counts. It counts an attempt as sent
   # before the answer is known, so the refused and repeated ones are taken
@@ -94,24 +122,25 @@ steps:
   - title: Check that it arrived
     text: >-
       Alloy should be active, and the last line says whether Telopi has
-      received your data and still takes it, by Alloy's own counts. Within
-      a few minutes See it arrive, on Connect in the portal, shows
-      Arriving for metrics, and the Machines dashboard in your Grafana
-      fills. If sending fails just now, or nothing has reached Telopi,
-      look at the errors above that line: a 401 is a wrong username or
-      password; "Failed to send batch" with no HTTP status means Alloy
-      cannot reach Telopi, often because a firewall blocks HTTPS. In a
-      container such as LXC Alloy also logs an error about udev, which is
-      harmless and left out. The check expects the configuration as it is
-      above: metrics every 60 seconds, and Telopi as the only endpoint.
+      received your data and still takes it, by Alloy's own counts. Within a
+      few minutes See it arrive, on Connect in the portal, shows Arriving
+      for metrics, and the Machines dashboard in your Grafana fills. Logs
+      and traces stay on Waiting there: these steps send none. If sending
+      fails just now, or nothing has reached Telopi, look at the errors
+      above that line: a 401 is a wrong username or password; "Failed to
+      send batch" with no HTTP status means Alloy cannot reach Telopi, often
+      because a firewall blocks HTTPS. In a container such as LXC Alloy also
+      logs an error about udev, which is harmless and left out. The check
+      expects the configuration as it is above: metrics every 60 seconds,
+      and Telopi as the only endpoint.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking in two minutes."
-      sudo true && sleep 45 && {
+      $(sh -c 'command -v sudo') true && sleep 45 && {
         before="$(curl -s --noproxy '*' http://127.0.0.1:12345/metrics | grep -E '^(prometheus_remote_storage|process_start_time)_')"
         sleep 75
         systemctl is-active alloy
-        sudo journalctl -u alloy --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "Alloy's log shows no error."
+        $(sh -c 'command -v sudo') journalctl -u alloy --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "Alloy's log shows no error."
         { echo "$before"; echo NOW; curl -s --noproxy '*' http://127.0.0.1:12345/metrics; } |
         awk '
           /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }

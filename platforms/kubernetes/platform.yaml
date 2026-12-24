@@ -34,15 +34,39 @@ steps:
     text: >-
       Alloy reads your ingest key's password from this Secret. Paste the
       password when this asks: it is not shown, and it goes in no command, so
-      not in your shell's history.
+      not in your shell's history. The last line says whether Telopi takes
+      your key.
     language: bash
     code: |
       bash <<'TELOPI'
+      set -o pipefail
+      case '${USERNAME}' in
+        YOUR_*|'<'*) echo "STOPPED: this code has no ingest key yet. Choose or create one at the top of Connect's page, then copy this step again."; exit 1 ;;
+      esac
       read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
       echo
+      [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
       printf 'TELOPI_PASSWORD=%s\n' "$TELOPI_PASSWORD" |
         kubectl --namespace telopi create secret generic telopi-alloy --from-env-file=/dev/stdin \
-          --dry-run=client -o yaml | kubectl apply -f -
+          --dry-run=client -o yaml | kubectl apply -f - ||
+        { echo "STOPPED: the Secret was not written. The error above is the reason."; exit 1; }
+
+      command -v curl >/dev/null || { echo "Saved. Go on with the next step."; exit 0; }
+      # Telopi says at once whether it takes this key: an empty request, and
+      # only a new key's first minute is waited for. The password is in no command.
+      answer=000
+      for try in 1 2 3 4 5 6 7; do
+        answer="$(printf 'user = "%s:%s"\n' '${USERNAME}' "$TELOPI_PASSWORD" |
+          curl -s -K - --max-time 10 -o /dev/null -w '%{http_code}' -d '' '${INGEST_URL}/mimir/api/v1/push' || true)"
+        [ "$answer" = 401 ] || break
+        [ "$try" != 1 ] || echo "Telopi does not take this key yet. A new key needs up to a minute: trying again."
+        [ "$try" = 7 ] || sleep 10
+      done
+      case "$answer" in
+        401) echo "WRONG KEY: Telopi does not take this username and password (401). The username here is ${USERNAME}: paste the password of that key, or make a new key, and run this step again." ;;
+        000|404|5*) echo "Saved. This computer could not ask Telopi about the key; the last step checks it from your cluster. Go on with the next step." ;;
+        *) echo "Saved, and Telopi takes your key. Go on with the next step." ;;
+      esac
       TELOPI
   - title: Write Alloy's configuration
     text: >-

@@ -9,40 +9,22 @@ status: ready
 guide: integrations/machines/README.md
 collects: [machines]
 steps:
-  - title: Write Alloy's configuration
+  - title: Write Alloy's files
     text: >-
-      In a new folder on the Docker host, telopi-alloy, write Alloy's
-      configuration. It has no secret. To change the environment or the key
-      later, run every step again.
+      Run this on the Docker host. It makes a folder, telopi-alloy, with
+      Alloy's configuration and its compose.yaml; neither has a secret.
+      Alloy shares the host's network and processes and reads the host's /
+      mounted read-only, so the metrics, disks included, are the host's, not
+      the container's. Its own page listens on 127.0.0.1:12399, not Alloy's
+      usual 12345, so it does not clash with an Alloy already on the host.
+      To change the environment or the key later, run every step again.
     language: bash
     code: |
       [ "${PWD##*/}" = telopi-alloy ] || { mkdir -p telopi-alloy && cd telopi-alloy; }
       cat > config.alloy <<'ALLOY'
       ${SNIPPET}
       ALLOY
-  - title: Put the password in .env
-    text: >-
-      In the same folder, paste your ingest key's password when this asks:
-      it is not shown, and it goes in no command, so not in your shell's
-      history. It is written to .env, which only you read.
-    language: bash
-    code: |
-      bash <<'TELOPI'
-      read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
-      echo
-      touch .env
-      chmod 600 .env
-      printf "TELOPI_PASSWORD='%s'\n" "$TELOPI_PASSWORD" > .env
-      TELOPI
-  - title: Add compose.yaml
-    text: >-
-      Save this as compose.yaml in the same folder. Alloy shares the host's
-      network and processes and reads the host's / mounted read-only, so the
-      metrics, disks included, are the host's, not the container's. Its own
-      page listens on 127.0.0.1:12399, not Alloy's usual 12345, so it does
-      not clash with an Alloy already on the host.
-    language: yaml
-    code: |
+      cat > compose.yaml <<'COMPOSE'
       services:
         alloy:
           image: grafana/alloy:v1.23.0
@@ -60,6 +42,47 @@ steps:
 
       volumes:
         alloy-data:
+      COMPOSE
+  - title: Put the password in .env
+    text: >-
+      In the same folder, paste your ingest key's password when this asks:
+      it is not shown, and it goes in no command, so not in your shell's
+      history. It is written to .env, which only you read. The last line says
+      whether Telopi takes your key.
+    language: bash
+    code: |
+      bash <<'TELOPI'
+      case '${USERNAME}' in
+        YOUR_*|'<'*) echo "STOPPED: this code has no ingest key yet. Choose or create one at the top of Connect's page, then copy this step again."; exit 1 ;;
+      esac
+      [ -f compose.yaml ] || { echo "STOPPED: this is not the folder telopi-alloy. Go there with cd telopi-alloy, or run the step before this one again."; exit 1; }
+      docker compose version >/dev/null 2>&1 || { echo "STOPPED: this machine has no docker compose. Install it (docs.docker.com/compose/install), then run this step again."; exit 1; }
+      docker ps >/dev/null 2>&1 || { echo "STOPPED: Docker does not answer you. It may need root: run sudo -i, then cd '$PWD', and go on with this step."; exit 1; }
+      read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
+      echo
+      [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
+      touch .env
+      chmod 600 .env
+      printf "TELOPI_PASSWORD='%s'\n" "$TELOPI_PASSWORD" > .env
+
+      command -v curl >/dev/null || { echo "Saved. Go on with the next step."; exit 0; }
+      # Telopi says at once whether it takes this key: an empty request, and
+      # only a new key's first minute is waited for. The password is in no command.
+      answer=000
+      for try in 1 2 3 4 5 6 7; do
+        answer="$(printf 'user = "%s:%s"\n' '${USERNAME}' "$TELOPI_PASSWORD" |
+          curl -s -K - --noproxy '*' --max-time 10 -o /dev/null -w '%{http_code}' -d '' '${INGEST_URL}/mimir/api/v1/push' || true)"
+        [ "$answer" = 401 ] || break
+        [ "$try" != 1 ] || echo "Telopi does not take this key yet. A new key needs up to a minute: trying again."
+        [ "$try" = 7 ] || sleep 10
+      done
+      case "$answer" in
+        401) echo "WRONG KEY: Telopi does not take this username and password (401). The username here is ${USERNAME}: paste the password of that key, or make a new key, and run this step again." ;;
+        000) echo "SAVED, BUT THIS MACHINE CANNOT REACH TELOPI. Let it open HTTPS connections to ${INGEST_URL}, then go on." ;;
+        404|5*) echo "Saved, but Telopi answered $answer. Go on; the last step says whether your data arrives." ;;
+        *) echo "Saved, and Telopi takes your key. Go on with the next step." ;;
+      esac
+      TELOPI
   - title: Start it
     text: >-
       Start Alloy in the background; Docker starts it again after a restart.
@@ -85,8 +108,8 @@ steps:
       received your data and still takes it, by Alloy's own counts. Within
       a few minutes See it arrive, on Connect in the portal, shows
       Arriving for metrics, and the Machines dashboard in your Grafana
-      fills. If sending fails just now, or nothing has reached Telopi,
-      look at the errors above that line: a 401 is a wrong username or
+      fills. Logs and traces stay on Waiting there: these steps send none.
+      If sending fails just now, or nothing has reached Telopi, look at the errors above that line: a 401 is a wrong username or
       password; "Failed to send batch" with no HTTP status means Alloy
       cannot reach Telopi, often because a firewall blocks HTTPS. In a
       container Alloy always logs an error about udev, which is harmless
