@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the steps that ask for the password: python3 scripts/steps_test.py
+"""Tests of what the steps say when something is missing or wrong: python3 scripts/steps_test.py
 
 Each runs in a terminal of its own, as a customer runs it, with stand-ins for sudo, apt-get, docker,
 kubectl, curl and the like, and with a temporary folder in place of /etc. No container is needed;
@@ -31,10 +31,13 @@ case "$name" in
     cat > "$FAKES/asked"; n=$(($(cat "$FAKES/n" 2>/dev/null || echo 0) + 1)); echo $n > "$FAKES/n"
     set -- $ANSWERS; [ $n -le $# ] || n=$#
     printf %s "${!n}"; [ "${!n}" != 000 ] ;;
-  kubectl|gpg) cat > /dev/null ;;
+  gpg) cat > /dev/null ;;
+  kubectl)
+    case "$*" in *"-f -"*|*/dev/stdin*) cat > /dev/null ;; esac
+    case "$*" in "auth can-i create $DENY"*) [ -z "$DENY" ] || { echo no; exit 1; } ;; "config current-context") echo my-cluster ;; esac ;;
 esac
 '''
-COMMANDS = "sudo id curl apt-get gpg chown systemctl docker kubectl sleep"
+COMMANDS = "sudo id curl apt-get gpg chown systemctl docker kubectl helm sleep"
 TITLES = {"linux": "Install and start Alloy", "docker": "Put the password in .env", "kubernetes": "Put the password in a Secret"}
 
 
@@ -47,7 +50,7 @@ def code(platform, title, user="c-test-a1b2c3"):
 
 
 class Steps(unittest.TestCase):
-    def run_step(self, platform, password=KEY, answers="400", user="c-test-a1b2c3", fail="", without=(), folder=True, uid=0):
+    def run_step(self, platform, password=KEY, answers="400", user="c-test-a1b2c3", fail="", without=(), folder=True, uid=0, title=None, deny=""):
         """(what the terminal shows, the commands that ran, the temporary folder)"""
         here = pathlib.Path(tempfile.mkdtemp(prefix="telopi-steps-test-"))
         self.addCleanup(subprocess.run, ["rm", "-rf", str(here)])
@@ -61,8 +64,8 @@ class Steps(unittest.TestCase):
             (here / "bin" / name).symlink_to(subprocess.run(["which", name], capture_output=True, text=True).stdout.strip())
         if folder:
             (here / "work/compose.yaml").write_text("")
-        (here / "step.sh").write_text(code(platform, TITLES[platform], user).replace("/etc/", f"{here}/etc/"))
-        env = {"PATH": str(here / "bin"), "FAKES": str(here), "ANSWERS": answers, "FAIL": fail, "ID": str(uid)}
+        (here / "step.sh").write_text(code(platform, title or TITLES[platform], user).replace("/etc/", f"{here}/etc/"))
+        env = {"PATH": str(here / "bin"), "FAKES": str(here), "ANSWERS": answers, "FAIL": fail, "DENY": deny, "ID": str(uid)}
         pid, fd = pty.fork()
         if pid == 0:
             os.chdir(here / "work")
@@ -156,6 +159,36 @@ class Steps(unittest.TestCase):
     def test_kubernetes_says_when_the_secret_was_not_written(self):
         text, _, _ = self.run_step("kubernetes", fail="kubectl:apply")
         self.assertIn("STOPPED: the Secret was not written", text)
+
+    def test_kubernetes_checks_the_access_first(self):
+        first = "Check your access and add the Helm charts"
+        text, calls, _ = self.run_step("kubernetes", title=first)
+        self.assertEqual(text.strip().splitlines()[-1], "Ready to install in the cluster my-cluster. Go on with the next step.")
+        self.assertIn("helm repo update prometheus-community grafana\n", calls)
+        for more, says in (({"without": ["kubectl"]}, "kubectl is not on this machine"), ({"without": ["helm"]}, "Helm is not on this machine"),
+                           ({"fail": "kubectl:get"}, "kubectl does not reach your cluster"),
+                           ({"deny": "clusterroles"}, "may not create these in the cluster: clusterroles."),
+                           ({"fail": "helm:list"}, "kubectl reaches your cluster, but Helm does not")):
+            with self.subTest(says):
+                text, calls, _ = self.run_step("kubernetes", title=first, **more)
+                last = text.strip().splitlines()[-1]
+                self.assertTrue(last.startswith("STOPPED: "), last)
+                self.assertIn(says, last)
+                self.assertNotIn("helm repo", calls)
+        self.assertIn("STOPPED", self.run_step("kubernetes", title=first, fail="helm:repo")[0])
+        self.assertNotIn("apply", calls)
+
+    def test_kubernetes_stops_a_step_at_its_first_error(self):
+        for title, fail, never in (("Install kube-state-metrics", "kubectl:apply", "helm upgrade"), ("Install kube-state-metrics", "helm:upgrade", None),
+                                   ("Write Alloy's configuration", "kubectl:apply", None), ("Install Alloy", "kubectl:apply", "helm upgrade"),
+                                   ("Install Alloy", "helm:upgrade", "rollout restart"), ("Install Alloy", "kubectl:--namespace", None)):
+            with self.subTest(title, fail=fail):
+                self.assertTrue(self.run_step("kubernetes", title=title)[0].strip().endswith("Done. Go on with the next step."))
+                text, calls, _ = self.run_step("kubernetes", title=title, fail=fail)
+                self.assertTrue(text.strip().splitlines()[-1].startswith("NOT FINISHED"), text)
+                self.assertNotIn("Done.", text)
+                if never:
+                    self.assertNotIn(never, calls)
 
     def test_docker_writes_its_compose_file(self):
         with tempfile.TemporaryDirectory() as d:

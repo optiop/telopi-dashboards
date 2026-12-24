@@ -8,15 +8,40 @@ status: ready
 guide: integrations/kubernetes/README.md
 collects: [kubernetes]
 steps:
-  - title: Add the Helm charts
+  # kubectl's own answer is asked for first, then the rights, then Helm: k3s's
+  # kubectl finds the cluster without a kubeconfig, and Helm does not. Only our
+  # two repositories are updated, so another one that is broken stops nothing.
+  - title: Check your access and add the Helm charts
     text: >-
-      On a machine with kubectl and Helm pointed at the cluster, add the
-      charts of kube-state-metrics and Alloy.
+      Run this on a machine with kubectl and Helm pointed at the cluster. It
+      checks that both reach the cluster and that you may install there, then
+      adds the charts of kube-state-metrics and Alloy. It changes nothing in
+      the cluster. The last line names the cluster, or says what is missing.
     language: bash
     code: |
-      helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-      helm repo add grafana https://grafana.github.io/helm-charts
-      helm repo update
+      bash <<'TELOPI'
+      stop() { echo; echo "STOPPED: $1"; exit 1; }
+      command -v kubectl >/dev/null || stop "kubectl is not on this machine. Install it (https://kubernetes.io/docs/tasks/tools/), then run this step again."
+      command -v helm >/dev/null || stop "Helm is not on this machine. Install it (https://helm.sh/docs/intro/install/), then run this step again."
+      kubectl get --raw /version --request-timeout=15s >/dev/null ||
+        stop "kubectl does not reach your cluster. The error above is the reason. When kubectl get nodes works, run this step again."
+
+      missing=""
+      for what in namespaces clusterroles.rbac.authorization.k8s.io clusterrolebindings.rbac.authorization.k8s.io secrets configmaps deployments.apps; do
+        kubectl auth can-i create "$what" --namespace telopi >/dev/null 2>&1 || missing="$missing ${what%%.*}"
+      done
+      [ -z "$missing" ] || stop "your user may not create these in the cluster:$missing. Ask someone with the role cluster-admin to run these steps, or to give you that role."
+
+      helm list --namespace telopi >/dev/null ||
+        stop "kubectl reaches your cluster, but Helm does not. The error above is the reason. On k3s, run this, then every step in the same terminal: export KUBECONFIG=/etc/rancher/k3s/k3s.yaml"
+
+      helm repo add prometheus-community https://prometheus-community.github.io/helm-charts &&
+        helm repo add grafana https://grafana.github.io/helm-charts &&
+        helm repo update prometheus-community grafana ||
+        stop "Helm could not add the charts. The error above is the reason."
+      echo
+      echo "Ready to install in the cluster $(kubectl config current-context 2>/dev/null || echo "that kubectl uses"). Go on with the next step."
+      TELOPI
   - title: Install kube-state-metrics
     text: >-
       kube-state-metrics turns the cluster's objects (pods, workloads, jobs,
@@ -27,9 +52,11 @@ steps:
       own, add --reset-then-reuse-values, or Helm drops them.
     language: bash
     code: |
-      kubectl create namespace telopi --dry-run=client -o yaml | kubectl apply -f -
+      kubectl create namespace telopi --dry-run=client -o yaml | kubectl apply -f - &&
       helm upgrade --install kube-state-metrics prometheus-community/kube-state-metrics --namespace telopi \
-        --set 'metricLabelsAllowlist[0]=nodes=[node.kubernetes.io/instance-type\,topology.kubernetes.io/region]'
+        --set 'metricLabelsAllowlist[0]=nodes=[node.kubernetes.io/instance-type\,topology.kubernetes.io/region]' &&
+      echo "Done. Go on with the next step." ||
+      echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."
   - title: Put the password in a Secret
     text: >-
       Alloy reads your ingest key's password from this Secret. Paste the
@@ -77,11 +104,13 @@ steps:
       the place it names, without the slashes, before you run it.
     language: bash
     code: |
-      cat > config.alloy <<'ALLOY'
+      cat > config.alloy <<'ALLOY' &&
       ${SNIPPET}
       ALLOY
       kubectl --namespace telopi create configmap telopi-alloy --from-file=config.alloy \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply -f - &&
+      echo "Done. Go on with the next step." ||
+      echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."
   - title: Install Alloy
     text: >-
       One Alloy for the whole cluster: it reaches each node's kubelet and
@@ -93,17 +122,19 @@ steps:
     language: bash
     code: |
       kubectl create clusterrole telopi-alloy-kubelet --verb=get --resource=nodes/proxy \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply -f - &&
       kubectl create clusterrolebinding telopi-alloy-kubelet --clusterrole=telopi-alloy-kubelet \
-        --serviceaccount=telopi:alloy --dry-run=client -o yaml | kubectl apply -f -
+        --serviceaccount=telopi:alloy --dry-run=client -o yaml | kubectl apply -f - &&
       helm upgrade --install alloy grafana/alloy --namespace telopi \
         --set controller.type=deployment \
         --set controller.replicas=1 \
         --set alloy.configMap.create=false \
         --set alloy.configMap.name=telopi-alloy \
         --set alloy.configMap.key=config.alloy \
-        --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
-      kubectl --namespace telopi rollout restart deployment/alloy
+        --set 'alloy.envFrom[0].secretRef.name=telopi-alloy' &&
+      kubectl --namespace telopi rollout restart deployment/alloy &&
+      echo "Done. Go on with the next step." ||
+      echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."
   # The last lines come from Alloy's own counts. It counts an attempt as sent
   # before the answer is known, so the refused and repeated ones are taken
   # off, and nothing counts until a batch has ended (highest_sent is above 0).

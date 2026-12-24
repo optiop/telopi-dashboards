@@ -201,6 +201,8 @@ class Platform:
             self.said += text
             if rc != 0:
                 problem(f"step {i} ({step['title']}) ended with {rc}")
+            if stopped := re.search(r"^(STOPPED|NOT FINISHED).*", text, re.M):
+                problem(f"step {i} ({step['title']}) says: {stopped[0]}")
         return text
 
     def cwd(self, default):
