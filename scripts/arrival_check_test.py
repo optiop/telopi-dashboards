@@ -325,7 +325,8 @@ class LastStep(unittest.TestCase):
 
     def test_logs_wait_minutes_for_the_next_attempt(self):
         """No count moves, but a batch has begun and not ended. Before it, others were given up after 10 attempts each."""
-        for page in (500, 0, 10, {204: 9, 429: 8}), (500, 80, 12, {204: 9, 429: 28}), (500, 80, 13, {204: 9, 400: 1, 503: 20, -1: 8}):
+        for page in (500, 0, 10, {204: 9, 429: 8}), (500, 80, 12, {204: 9, 429: 28}), (500, 80, 13, {204: 9, 400: 1, 503: 20, -1: 8}), \
+                (500, 0, 10, {204: 9, 502: 3}):
             self.logs(page, page, LOGS_FAIL)
 
     def test_more_log_lines_lost_than_taken(self):
@@ -353,10 +354,19 @@ class LastStep(unittest.TestCase):
         self.logs((0, 0, 1, {429: 4}), (0, 0, 1, {429: 5}), PART, "no logs. Sending them fails just now.", "success: 429.")
         self.logs((0, 0, 0, {}), (0, 0, 0, {}), PART, "Fine if your pods wrote none")
 
+    def test_log_lines_refused_before_and_none_taken(self):
+        """They were written, so it is not fine, though nothing moves now."""
+        for page, status in ((0, 40, 1, {401: 1}), "401"), ((0, 40, 1, {429: 10}), "429"):
+            self.logs(page, page, PART, "no logs. Sending them failed before.", f"success: {status}.")
+
     def test_alloy_restarted_while_logs_fail(self):
         first = {"logs": 500, "begun": 10, "answers": {204: 9, 429: 8}, "start": "1.79998e+09"}
         now = {"total": 5000, "nodes": 900, "logs": 5, "begun": 2, "answers": {204: 2}}
         self.says(self.step("kubernetes", now, first), ARRIVED)
+        # What the Alloy before it tried says nothing about this one: neither its attempts nor its open batch.
+        for answers, more in ({429: 1}, "fails just now"), ({}, "Fine if your pods wrote none"):
+            now = {"total": 5000, "nodes": 900, "logs": 0, "begun": 1, "answers": answers}
+            self.says(self.step("kubernetes", now, first), PART, more)
 
 
 class KafkaGuide(unittest.TestCase):

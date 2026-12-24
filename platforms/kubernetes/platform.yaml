@@ -108,9 +108,11 @@ steps:
       above that line: a 401 is a wrong username or password; "Failed to
       send batch" with no HTTP status means Alloy cannot reach Telopi,
       often because a firewall blocks HTTPS. For logs, the last line
-      itself names the status, since Alloy logs an error only after it has
-      tried for some minutes. The check expects the configuration as it is
-      above: metrics every 60 seconds, and Telopi as the only endpoint.
+      itself names the status, since Alloy logs an error only when it
+      gives up: at once after a 401, but after some minutes when Telopi
+      does not answer, or answers 429 or 5xx. The check expects the
+      configuration as it is above: metrics every 60 seconds, and Telopi
+      as the only endpoint.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking two minutes after it is rolled out."
@@ -152,6 +154,7 @@ steps:
             else if (stuck) printf "SENDING TO TELOPI FAILS just now. An error above is the reason. No error? Run this step again. Telopi has %d metric values from before.\n", sent
             else if (nodes <= 0) print "ONLY PART HAS REACHED TELOPI: no container metrics. Run the step Install Alloy again, then this one."
             else if (logs <= 0 && logsfail) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Sending them fails just now. " why
+            else if (logs <= 0 && again + lost > 0) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Sending them failed before. " why
             else if (logs <= 0) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Fine if your pods wrote none in the last hour; if they did, see the errors above."
             else if (logsfail) printf "SENDING LOGS TO TELOPI FAILS just now; metrics arrive. %s Telopi has %d log lines.\n", why, logs
             else if (fresh == 0 && again + lost > 0) printf "NO NEW LOG LINE REACHED TELOPI during this check; metrics arrive. Fine if your pods wrote none. But sending logs failed before: run this step again in ten minutes. %s\n", why
