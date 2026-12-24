@@ -53,19 +53,200 @@ integration; their request rates are not covered.
   kafka-acls.sh --bootstrap-server localhost:9092 --add --allow-principal User:telopi --operation Describe --group '*'
   ```
 
-  With SASL or TLS, add the matching arguments of
-  [`prometheus.exporter.kafka`](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.kafka/)
-  (`use_sasl`, `sasl_username`, `use_tls` and so on), and read the password
-  with `sys.env`, never written in the file.
+  With SASL or TLS, see *If Kafka wants a login* below.
 - An ingest key from the Ingest keys page of the Telopi portal. Its username
   is in the snippet; set its password in the environment variable
   `TELOPI_PASSWORD` of the Alloy service (for systemd, in
   `/etc/default/alloy`).
 - The environment's name, for `ENVIRONMENT`.
 
-Add the snippet to Alloy's configuration (`/etc/alloy/config.alloy`) and
-restart Alloy, once per Kafka cluster. The cluster shows on the dashboard
-within a few minutes.
+## Set it up: an Alloy of its own
+
+Do not add this code to the `config.alloy` you already have. Alloy does not
+start while it cannot reach Kafka, so one wrong address, or Kafka being down
+when the machine restarts, would stop everything that Alloy sends. Below,
+a second, small Alloy reads only Kafka. When Kafka cannot be reached, only
+Kafka's numbers are missing, and that Alloy tries again until Kafka answers.
+
+You need an Alloy that already sends to Telopi, from **Connect** in the
+portal. First copy the code to an editor and fill in `KAFKA_ADDRESS`,
+`KAFKA_TOPICS`, `KAFKA_GROUPS` and `ENVIRONMENT`.
+
+Is Kafka's code in your `config.alloy` already? Take it out there and restart
+Alloy, then follow these steps.
+
+### On a Linux machine
+
+**1.** Save the filled-in code as `/etc/alloy/kafka.alloy`, for example with
+`sudo nano /etc/alloy/kafka.alloy`.
+
+**2.** Start the second Alloy. It uses the password you already gave the
+first one. Run this again after you change the code:
+
+```bash
+sudo tee /etc/systemd/system/telopi-kafka.service >/dev/null <<'UNIT'
+[Unit]
+Description=Telopi: an Alloy that reads only Kafka
+Wants=network-online.target
+After=network-online.target
+StartLimitInterval=0
+
+[Service]
+User=alloy
+EnvironmentFile=/etc/default/alloy
+EnvironmentFile=-/etc/default/telopi-kafka
+PermissionsStartOnly=true
+ExecStartPre=/usr/bin/install -d -o alloy -g alloy /var/lib/telopi-kafka
+ExecStart=/usr/bin/alloy run --server.http.listen-addr=127.0.0.1:12346 --storage.path=/var/lib/telopi-kafka /etc/alloy/kafka.alloy
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo chmod 644 /etc/alloy/kafka.alloy
+sudo systemctl daemon-reload
+sudo systemctl enable telopi-kafka
+sudo systemctl restart telopi-kafka
+```
+
+**3.** Check it:
+
+```bash
+echo "Checking in two minutes."
+sudo true && sleep 120 && if curl -fs http://127.0.0.1:12346/-/ready >/dev/null; then
+  sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+else
+  echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
+  sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
+fi
+```
+
+### With Docker Compose
+
+**1.** Save the filled-in code as `kafka.alloy` in the folder `telopi-alloy`,
+beside `compose.yaml`.
+
+**2.** Save this as `compose.override.yaml` in the same folder. Docker Compose
+reads it together with `compose.yaml`:
+
+```yaml
+services:
+  alloy-kafka:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: run --server.http.listen-addr=127.0.0.1:12398 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    env_file: .env
+    network_mode: host
+    volumes:
+      - ./kafka.alloy:/etc/alloy/config.alloy:ro
+```
+
+**3.** In that folder, start it. Run this again after you change the code:
+
+```bash
+docker compose up -d --force-recreate alloy-kafka
+```
+
+**4.** Check it, in the same folder:
+
+```bash
+echo "Checking in two minutes."
+docker compose ps alloy-kafka && sleep 120 && if curl -fs http://127.0.0.1:12398/-/ready >/dev/null; then
+  docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+else
+  echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
+  docker compose logs --since 5m alloy-kafka | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
+fi
+```
+
+### In Kubernetes
+
+**1.** Save the filled-in code as `kafka.alloy`. `KAFKA_ADDRESS` is Kafka's
+address in the cluster, such as `kafka.shop.svc:9092`, not `localhost`.
+
+**2.** In the same folder, install the second Alloy. It uses the Secret
+`telopi-alloy` you already made. Run this again after you change the code:
+
+```bash
+kubectl --namespace telopi create configmap telopi-alloy-kafka --from-file=config.alloy=kafka.alloy \
+  --dry-run=client -o yaml | kubectl apply -f -
+helm upgrade --install alloy-kafka grafana/alloy --namespace telopi \
+  --set controller.type=deployment \
+  --set controller.replicas=1 \
+  --set crds.create=false \
+  --set alloy.configMap.create=false \
+  --set alloy.configMap.name=telopi-alloy-kafka \
+  --set alloy.configMap.key=config.alloy \
+  --set 'alloy.envFrom[0].secretRef.name=telopi-alloy' \
+  --set 'alloy.envFrom[1].secretRef.name=telopi-alloy-kafka' \
+  --set 'alloy.envFrom[1].secretRef.optional=true'
+kubectl --namespace telopi rollout restart deployment/alloy-kafka
+```
+
+**3.** Check it:
+
+```bash
+if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m; then
+  sleep 90
+  kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+else
+  echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
+  newest="$(kubectl --namespace telopi get pods --selector app.kubernetes.io/instance=alloy-kafka --sort-by=.metadata.creationTimestamp --output name | tail -n 1)"
+  kubectl --namespace telopi logs "$newest" -c alloy | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
+fi
+```
+
+### What the reason means
+
+| It says | What is wrong, and what to do |
+| --- | --- |
+| `no such host` | The name in `KAFKA_ADDRESS` does not exist, or this machine does not know it. Check the spelling. |
+| `connection refused` | The machine is there, but Kafka does not listen on that port. Is Kafka running, and is the port right? |
+| `i/o timeout` or `no answer yet` | Nothing answers. The address is wrong, or a firewall is in between. Let this machine reach Kafka's port. |
+| `EOF` or something about `tls`, `SASL` or `authentication` | Kafka answers but does not let Alloy in. It wants a login or an encrypted connection: see below. |
+| Anything else, with a line number such as `kafka.alloy:6:1` | The code has a mistake at that line, here line 6. Compare it with the code in the portal. |
+
+Correct the code or Kafka. If you changed the code, start the second Alloy
+again. If you did not, wait a few minutes: it tries again by itself. Once it
+reads Kafka, the cluster shows on the dashboard within a few minutes.
+
+### If Kafka wants a login
+
+In the code, add these lines below `kafka_uris`, with your user name. Add
+`use_tls = true` if the connection is encrypted; the
+[reference](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.kafka/)
+lists the other ways to log in:
+
+```alloy
+  use_sasl       = true
+  sasl_mechanism = "scram-sha512"
+  sasl_username  = "telopi"
+  sasl_password  = sys.env("KAFKA_PASSWORD")
+```
+
+The password never goes in the code. Put it in a file with a text editor, then
+start the second Alloy again.
+
+- **Linux:** in `/etc/default/telopi-kafka`, the line
+  `KAFKA_PASSWORD='your-password'`. Then
+  `sudo chmod 600 /etc/default/telopi-kafka`.
+- **Docker Compose:** in `kafka.env` beside `compose.yaml`, the line
+  `KAFKA_PASSWORD='your-password'`. Then `chmod 600 kafka.env`, and write
+  `env_file: [.env, kafka.env]` in `compose.override.yaml`.
+- **Kubernetes:** in `kafka.env`, the line `KAFKA_PASSWORD=your-password`,
+  here without quotes. Then run this, and delete the file:
+
+  ```bash
+  kubectl --namespace telopi create secret generic telopi-alloy-kafka --from-env-file=kafka.env \
+    --dry-run=client -o yaml | kubectl apply -f -
+  ```
+
+### A second Kafka cluster
+
+Do the same again with `kafka-2` in place of `kafka` in every name, and, on
+Linux and Docker, another port than 12346 or 12398. With Docker Compose, add
+the second service to the same `compose.override.yaml`, below the first.
 
 ## Alerts
 

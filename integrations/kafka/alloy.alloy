@@ -2,6 +2,10 @@
 // one Kafka cluster, through Alloy's built-in kafka exporter, sent to your
 // Telopi stack every minute. Your ingest key's password is read from the
 // environment variable TELOPI_PASSWORD.
+//
+// Run this in an Alloy of its own, as "Set it up" in the guide shows, not in
+// the config.alloy you already have: Alloy does not start while it cannot
+// reach Kafka, and would then send nothing else either.
 
 prometheus.exporter.kafka "kafka" {
   // Any broker of the cluster; the exporter finds the others.

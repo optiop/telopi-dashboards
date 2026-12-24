@@ -1,0 +1,49 @@
+# Runs the Kafka guide's commands as a customer does (scripts/run_kafka.py):
+# with Kafka away, everything else must still arrive.
+name: Run the Kafka guide
+
+on:
+  pull_request:
+    paths:
+      - "integrations/kafka/README.md"
+      - "integrations/kafka/alloy.alloy"
+      - "platforms/**"
+      - "scripts/run_kafka.py"
+      - "scripts/run_platform.py"
+      - ".github/workflows/kafka.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kafka-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: Kafka on ${{ matrix.target }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # The runners are shared: leave some for other pull requests.
+      max-parallel: 2
+      matrix:
+        target: [linux-apt, linux-rpm, docker, kubernetes]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml==6.0.3
+      # kind, kubectl and Helm are on the runner image already.
+      - name: Start a throwaway cluster
+        if: matrix.target == 'kubernetes'
+        run: |
+          kind create cluster --wait 120s
+          kubectl label nodes --all node.kubernetes.io/instance-type=kind topology.kubernetes.io/region=local
+      - name: Run the guide
+        env:
+          # Docker on the Hetzner runners sees only the runner's work folder.
+          TMPDIR: ${{ runner.temp }}
+        run: python3 scripts/run_kafka.py ${{ matrix.target }}

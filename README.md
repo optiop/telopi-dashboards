@@ -407,11 +407,14 @@ python3 scripts/check_integrations.py \
 # the key: a wrong password, the right one, then another environment's name.
 # linux-apt, linux-rpm, docker or kubernetes (only on a kind cluster).
 python3 scripts/run_platform.py docker
+
+# The Kafka guide's commands after a platform's steps: with Kafka away, the rest must still arrive.
+python3 scripts/run_kafka.py docker
 ```
 
 [CI](.github/workflows/check.yml) runs all of them on every pull request and on
-`main`, except the last, which [its own workflow](.github/workflows/platforms.yml)
-runs when a platform's steps or the snippets they embed change.
+`main`, except the last two, which [their](.github/workflows/platforms.yml)
+[own workflows](.github/workflows/kafka.yml) run when what they try changes.
 
 ## Licence
 
