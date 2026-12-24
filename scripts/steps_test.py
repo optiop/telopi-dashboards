@@ -190,6 +190,40 @@ class Steps(unittest.TestCase):
                 if never:
                     self.assertNotIn(never, calls)
 
+    def check_step(self, log, metrics):
+        """What the check of Kubernetes prints when Alloy logs and counts this."""
+        with tempfile.TemporaryDirectory() as d:
+            here = pathlib.Path(d)
+            (here / "log").write_text(log)
+            (here / "metrics").write_text(metrics)
+            (here / "kubectl").write_text(f'#!/bin/sh\ncase "$*" in *" logs "*) cat {d}/log ;; *" exec "*) cat {d}/metrics ;; esac\n')
+            (here / "sleep").write_text("#!/bin/sh\n")
+            for name in ("kubectl", "sleep"):
+                (here / name).chmod(0o755)
+            r = subprocess.run([os.environ.get("STEP_SHELL", "bash"), "-c", code("kubernetes", "Check that it arrived")],
+                               env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}, capture_output=True, text=True)
+            self.assertEqual(r.stderr, "")
+            return r.stdout.splitlines()
+
+    def test_kubernetes_check_shows_only_the_last_errors(self):
+        rw, loki = "prometheus.remote_write.kubernetes", "loki.write.kubernetes"
+        line = 'ts={} level=error msg="failed" component_path=/ component_id={} error="server returned HTTP status 401 Unauthorized"\n'
+        log = "".join(line.format(i, rw if i in (10, 70) else loki) for i in range(1, 101)) + "ts=101 level=info msg=fine\n"
+        counts = f"""process_start_time_seconds 1
+prometheus_remote_storage_samples_total{{component_id="{rw}"}} 50
+prometheus_remote_storage_samples_failed_total{{component_id="{rw}"}} 50
+prometheus_remote_storage_queue_highest_sent_timestamp_seconds{{component_id="{rw}"}} 9
+loki_write_dropped_entries_total{{component_id="{loki}"}} 98
+"""
+        out = self.check_step(log, counts)
+        self.assertEqual([x.split()[0] for x in out[1:6]], ["ts=10", "ts=70", "ts=98", "ts=99", "ts=100"])
+        self.assertEqual(out[6], "(95 more lines like these are left out.)")
+        self.assertTrue(out[7].startswith("NOTHING HAS REACHED TELOPI. An error above is the reason."), out)
+        self.assertEqual(len(out), 8)
+        few = self.check_step(line.format(1, loki), counts)
+        self.assertEqual((len(few), few[1].split()[0]), (3, "ts=1"))
+        self.assertEqual(self.check_step("ts=1 level=info msg=fine\n", counts)[1], "Alloy's log shows no error.")
+
     def test_docker_writes_its_compose_file(self):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["bash", "-c", code("docker", "Write Alloy's files")], cwd=d, check=True)

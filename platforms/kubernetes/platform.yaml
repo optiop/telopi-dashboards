@@ -148,7 +148,9 @@ steps:
   # fails. The sign is a batch that has begun and not ended. A batch ends with
   # an answer that is not tried again, or after 10 attempts, which no count
   # shows: fewer than 10 attempts for each batch without an end mean that one
-  # is still open. Otherwise the check says what it does not know. The code
+  # is still open. Otherwise the check says what it does not know. A refused
+  # key gives an error for logs every second, so only the last three of logs
+  # and of metrics are shown, or they would push each other away. The code
   # has no comment and no exclamation mark: pasted into zsh or an old bash,
   # they print errors just above the answer.
   - title: Check that it arrived
@@ -174,7 +176,14 @@ steps:
       kubectl --namespace telopi rollout status deployment/alloy --timeout=5m && sleep 45 && {
         before="$(kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' | grep -E '^(prometheus_remote_storage|loki_write|process_start_time)_')"
         sleep 75
-        kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "Alloy's log shows no error."
+        kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" |
+          awk '
+            { id = $0; sub(/.*component_id=/, "", id); sub(/ .*/, "", id); of[NR] = id; line[NR] = $0; n[id]++ }
+            END {
+              for (i = 1; i <= NR; i++) if (++seen[of[i]] > n[of[i]] - 3) { print line[i]; shown++ }
+              if (NR > shown) printf "(%d more lines like these are left out.)\n", NR - shown
+              if (NR == 0) print "Alloy\047s log shows no error."
+            }'
         { echo "$before"; echo NOW; kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3'; } |
         awk '
           /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; logs0 = logs; lost0 = lost; again0 = again; open0 = (begun > ended_logs && again < 10 * (begun - ended_logs)); why = ""; begun = ended_logs = again = seen = total = sent = failed = pending = ended = nodes = logs = lost = 0 }
