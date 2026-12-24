@@ -275,11 +275,19 @@ class Platforms(unittest.TestCase):
         rel = "platforms/linux/platform.yaml"
         found = self.problems()
         for want in [f"{rel}: id is its folder's name, linux, in lower-case letters, digits and _",
-                     f"{rel}: name is a string of 1 to 40 characters", f"{rel}: status is ready, beta or soon",
+                     f"{rel}: name is a string of 1 to 40 characters", f"{rel}: status is ready, beta, soon or hidden",
                      f"{rel}: has no key colour", f"{rel}: guide is a file of this repository or an https URL"]:
             self.assertIn(want, found)
         self.place(dict(PLATFORM, guide="http://example.com"))
         self.assertIn(f"{rel}: guide is a file of this repository or an https URL", self.problems())
+
+    def test_a_hidden_platform_is_kept_and_checked_but_not_listed(self):
+        self.place(dict(PLATFORM, status="hidden"), [])
+        self.assertEqual(self.problems(), [])
+        self.place(dict(PLATFORM, status="hidden", name=""), [])
+        self.assertIn("platforms/linux/platform.yaml: name is a string of 1 to 40 characters", self.problems())
+        self.place(dict(PLATFORM, status="hidden"), ["linux"])
+        self.assertIn("platforms/index.yaml: lists linux, which is hidden", self.problems())
 
     def test_soon_has_a_guide_and_no_steps(self):
         rel = "platforms/linux/platform.yaml"

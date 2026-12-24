@@ -303,7 +303,7 @@ with each placeholder at its example.
 
 [`platforms/`](platforms) is what the Telopi portal's **Connect** page shows
 (Telopi's ADR-0065): one tile per place the agent runs (Kubernetes, a Linux
-machine, Docker, a Mac), each opening its own steps to copy. The platform
+machine, Docker), each opening its own steps to copy. The platform
 reads it with the integrations, from `main`, so a tile or a fixed step ships
 with its merge. A platform is a folder `platforms/<id>/` with one file,
 `platform.yaml`, listed in [`platforms/index.yaml`](platforms/index.yaml) in
@@ -313,7 +313,7 @@ the order Connect shows the tiles.
 id: linux                     # the folder's name: lower-case letters, digits and _
 name: Linux, EC2 or bare metal  # what the tile says, at most 40 characters
 description: Any Linux machine or VM.   # one line, at most 160 characters
-status: ready                 # ready, beta (works, less tried; the tile says so) or soon (no steps yet)
+status: ready                 # ready, beta (works, less tried; the tile says so), soon (no steps yet) or hidden (below)
 guide: integrations/machines/README.md  # a file of this repository or an https URL; required for soon
 collects: [machines]          # the integrations whose alloy.alloy the steps embed
 steps:                        # none for soon
@@ -366,11 +366,14 @@ Only a step's `code` is filled, and only with these:
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);
   a platform it does not run, such as macOS, is tried by hand.
+- **`hidden` takes a platform off Connect without losing its steps**: its
+  folder stays, the index does not list it, and CI still checks its steps.
+  To offer it again, give it its old status and its line in the index.
 
 `scripts/check_integrations.py` checks the platforms too: each field above,
 that the index lists each folder once, that `collects` names integrations
 with a snippet, the placeholders, the snippet's line (at most one per step),
-the password rules, that a `ready` or `beta` platform has steps ending in a
+the password rules, that a `ready`, `beta` or `hidden` platform has steps ending in a
 check and that a `soon` one has none and has a guide. It also fills each step
 with example values and parses it: `bash -n` for `bash` (and for each
 heredoc fed to `bash`), YAML for `yaml`, each `<<'PLIST'` as a property list;
