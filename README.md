@@ -361,8 +361,8 @@ Only a step's `code` is filled, and only with these:
 - **No error is not enough**: an Alloy that finds nothing to read logs no
   error and sends nothing. So the check ends with Alloy's own count of what
   the stack took, or says *NOTHING HAS REACHED TELOPI* and what to do. Alloy
-  counts each attempt as sent, so the retried, failed and waiting ones are
-  taken off. Where Alloy does not answer, it says *COULD NOT CHECK*.
+  counts each attempt as sent, so the retried and failed ones are taken off,
+  and nothing counts until a batch has ended. Where Alloy does not answer, it says *COULD NOT CHECK*.
   `scripts/arrival_check_test.py` runs these steps against made-up counts.
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);

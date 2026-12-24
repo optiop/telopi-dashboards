@@ -31,12 +31,13 @@ esac
 """
 
 
-def numbers(which, total=0, retried=0, failed=0, pending=0, nodes=0, logs=None):
+def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0, logs=None):
     """Alloy's own page of counts, as its version 1.23 writes them."""
     at = f'component_id="prometheus.remote_write.{which}",component_path="/",remote_name="a1",url="https://x/push"'
     out = ["HTTP/1.0 200 OK\r", "\r", "# TYPE prometheus_remote_storage_samples_total counter"]
     out += [f"prometheus_remote_storage_samples_{k}{{{at}}} {v}" for k, v in
             {"total": total, "retried_total": retried, "failed_total": failed, "pending": pending, "dropped_total": 7}.items()]
+    out.append(f"prometheus_remote_storage_queue_highest_sent_timestamp_seconds{{{at}}} {'1.766532e+09' if ended else 0}")
     if which == "kubernetes":
         out += [f'alloy_prometheus_relabel_metrics_written{{component_id="prometheus.relabel.{c}",component_path="/"}} {v}'
                 for c, v in {"kubernetes_cadvisor": nodes, "kubernetes_kubelet": 0}.items()]
@@ -82,14 +83,31 @@ class LastStep(unittest.TestCase):
 
     def test_nothing_to_send_and_no_error(self):
         """What a customer once read as good news."""
-        self.each(NOTHING, "Alloy's log shows no error.")
+        self.each(NOTHING, "Alloy's log shows no error.", ended=False)
 
     def test_a_wrong_password(self):
         self.each(NOTHING, "401", log=REFUSED, total=5231, failed=5231, nodes=900, logs=0)
 
+    def test_a_wrong_password_whose_next_attempt_still_runs(self):
+        self.each(NOTHING, "401", log=REFUSED, total=2000, failed=1000, pending=1000, nodes=900, logs=0)
+
+    def test_the_next_batch_waits(self):
+        """Read in the seconds before a batch leaves: what arrived still counts, and what waits does not."""
+        self.each(ARRIVED, ": 1000 metric values", total=1000, pending=1000, nodes=900, logs=5)
+
+    def test_a_few_values_refused(self):
+        self.each(ARRIVED, ": 995 metric values", total=1000, failed=5, pending=1000, nodes=900, logs=5)
+
     def test_a_blocked_network_whose_attempt_still_runs(self):
         """Alloy counts an attempt as sent before it has an answer."""
-        self.each(NOTHING, "Failed to send batch", log=BLOCKED, total=6000, retried=4000, pending=2500, nodes=900, logs=0)
+        for pending in (2000, 9000):
+            self.each(NOTHING, "Failed to send batch", log=BLOCKED, total=6000, retried=4000, pending=pending, ended=False, nodes=900, logs=0)
+
+    def test_the_code_can_be_pasted(self):
+        """zsh runs a pasted comment as a command, and an old bash takes ! for its history."""
+        for platform in self.PLATFORMS:
+            code = yaml.safe_load((ROOT / "platforms" / platform / "platform.yaml").read_text(encoding="utf-8"))["steps"][-1]["code"]
+            self.assertNotRegex(code, r"(?m)^\s*#|!", platform)
 
     def test_a_blocked_network_that_opened_again(self):
         self.each(ARRIVED, ": 2000 metric values", total=6000, retried=4000, nodes=900, logs=5)
@@ -103,8 +121,9 @@ class LastStep(unittest.TestCase):
         self.says(last_step("kubernetes", "", numbers("kubernetes", total=20, logs=0)), NOTHING)
 
     def test_a_part_that_is_missing_is_named(self):
-        for nodes, logs, part in ((0, 9, "no container metrics"), (900, 0, "metrics, but no logs")):
-            self.says(last_step("kubernetes", "", numbers("kubernetes", total=5000, nodes=nodes, logs=logs)), PART, part)
+        for counts, part in (({"nodes": 0, "logs": 9}, "no container metrics"), ({"nodes": 900, "logs": 0}, "metrics, but no logs"),
+                             ({"failed": 5000, "nodes": 900, "logs": 500}, "logs, but no metrics")):
+            self.says(last_step("kubernetes", "", numbers("kubernetes", total=5000, **counts)), PART, part)
 
 
 if __name__ == "__main__":
