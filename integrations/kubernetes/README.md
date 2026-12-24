@@ -64,7 +64,7 @@ sent. To add it:
 1. In `config.alloy`, find `prometheus.relabel "kubernetes_state"`.
 2. At the end of its `regex`, before the closing quote, add `|` and the
    metric's name, such as `|kube_ingress_info`. A whole group goes as
-   `|kube_horizontalpodautoscaler_.*`.
+   `|kube_cronjob_.*`.
 3. In the folder of that file, apply it:
 
    ```bash
