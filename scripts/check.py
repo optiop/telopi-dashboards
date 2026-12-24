@@ -64,6 +64,23 @@ def empty_looks_empty(dashboard):
             yield f"stat {title!r} is {steps[0].get('color')} when it has no data; its base colour is text, and the next step starts at 0"
 
 
+def empty_says_why(dashboard):
+    """Charts and tables with no text of their own for when they are empty."""
+    for panel in dashboard["panels"]:
+        if not isinstance(panel, dict):
+            continue
+        yield from empty_says_why({"panels": panel.get("panels") or []})
+        if panel.get("type") not in ("timeseries", "table", "piechart"):
+            continue
+        config = panel.get("fieldConfig", {})
+        title = panel.get("title")
+        if not config.get("defaults", {}).get("noValue"):
+            yield f"{panel['type']} {title!r} does not say why it is empty; set its noValue"
+        elif panel["type"] == "table" and not any(
+                p.get("id") == "noValue" for o in config.get("overrides") or [] for p in o.get("properties") or []):
+            yield f"table {title!r} fills an empty cell with its noValue sentence; add an override of every column with noValue '-'"
+
+
 def git_show(root, ref, rel):
     shown = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=root, capture_output=True)
     return shown.stdout if shown.returncode == 0 else None
@@ -109,6 +126,7 @@ def check(root, base=None):
             if ds not in DATASOURCES and ds not in BUILT_IN and not ds.startswith("$"):
                 problems.append(f"{rel}: datasource {ds!r} is not one every tenant has ({', '.join(DATASOURCES)})")
         problems += [f"{rel}: {problem}" for problem in empty_looks_empty(dashboard)]
+        problems += [f"{rel}: {problem}" for problem in empty_says_why(dashboard)]
         old = git_show(root, base, rel) if base else None
         if old is not None:
             try:

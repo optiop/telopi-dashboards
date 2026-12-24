@@ -646,7 +646,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -724,7 +725,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -815,7 +817,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -881,7 +884,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -961,7 +965,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -1041,7 +1046,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "max": 100
+          "max": 100,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -1109,7 +1115,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
@@ -1177,7 +1184,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Node.js."
         },
         "overrides": []
       },
