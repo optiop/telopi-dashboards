@@ -115,9 +115,12 @@ sudo systemctl restart telopi-kafka
 ```bash
 echo "Checking in two minutes."
 sudo true && sleep 120 && if curl -fs --noproxy '*' http://127.0.0.1:12346/-/ready >/dev/null; then
-  sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
-  curl -s --noproxy '*' http://127.0.0.1:12346/metrics |
+  kafka="$(curl -s --noproxy '*' --max-time 10 http://127.0.0.1:12346/api/v0/component/prometheus.exporter.kafka.kafka/metrics | grep '^kafka_brokers ')"; sleep 1
+  sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy's log shows no error."
+  { echo "$kafka"; sudo journalctl -u telopi-kafka --since "20 seconds ago" --no-pager; curl -s --noproxy '*' http://127.0.0.1:12346/metrics; } |
   awk '
+    /^kafka_brokers / { answered = 1 }
+    /level=error.*prometheus[.]exporter[.]kafka/ { unread = 1 }
     /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; sent += $NF }
     /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
     /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
@@ -127,7 +130,8 @@ sudo true && sleep 120 && if curl -fs --noproxy '*' http://127.0.0.1:12346/-/rea
       if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
       if (seen == 0) print "COULD NOT CHECK whether it reaches Telopi. Look at the Kafka dashboard in your Grafana."
       else if (sent <= 0) print "NOTHING ABOUT KAFKA HAS REACHED TELOPI. An error above is the reason. No error? Start the second Alloy again, then check again."
-      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started.\n", sent
+      else if (unread || answered == 0) printf "KAFKA COULD NOT BE READ just now, or only in part. An error above is the reason. No error? Kafka took longer than 10 seconds. Telopi has %d metric values from before.\n", sent
+      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started. Kafka was read just now.\n", sent
     }'
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
@@ -166,9 +170,12 @@ docker compose up -d --force-recreate alloy-kafka
 ```bash
 echo "Checking in two minutes."
 docker compose ps alloy-kafka && sleep 120 && if curl -fs --noproxy '*' http://127.0.0.1:12398/-/ready >/dev/null; then
-  docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
-  curl -s --noproxy '*' http://127.0.0.1:12398/metrics |
+  kafka="$(curl -s --noproxy '*' --max-time 10 http://127.0.0.1:12398/api/v0/component/prometheus.exporter.kafka.kafka/metrics | grep '^kafka_brokers ')"; sleep 1
+  docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy's log shows no error."
+  { echo "$kafka"; docker compose logs --since 20s alloy-kafka; curl -s --noproxy '*' http://127.0.0.1:12398/metrics; } |
   awk '
+    /^kafka_brokers / { answered = 1 }
+    /level=error.*prometheus[.]exporter[.]kafka/ { unread = 1 }
     /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; sent += $NF }
     /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
     /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
@@ -178,7 +185,8 @@ docker compose ps alloy-kafka && sleep 120 && if curl -fs --noproxy '*' http://1
       if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
       if (seen == 0) print "COULD NOT CHECK whether it reaches Telopi. Look at the Kafka dashboard in your Grafana."
       else if (sent <= 0) print "NOTHING ABOUT KAFKA HAS REACHED TELOPI. An error above is the reason. No error? Start the second Alloy again, then check again."
-      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started.\n", sent
+      else if (unread || answered == 0) printf "KAFKA COULD NOT BE READ just now, or only in part. An error above is the reason. No error? Kafka took longer than 10 seconds. Telopi has %d metric values from before.\n", sent
+      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started. Kafka was read just now.\n", sent
     }'
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
@@ -215,9 +223,12 @@ kubectl --namespace telopi rollout restart deployment/alloy-kafka
 ```bash
 if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m; then
   sleep 90
-  kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
-  kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' |
+  kafka="$(kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /api/v0/component/prometheus.exporter.kafka.kafka/metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' 2>/dev/null | grep '^kafka_brokers ')"; sleep 1
+  kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy's log shows no error."
+  { echo "$kafka"; kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=20s; kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3'; } |
   awk '
+    /^kafka_brokers / { answered = 1 }
+    /level=error.*prometheus[.]exporter[.]kafka/ { unread = 1 }
     /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; sent += $NF }
     /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
     /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
@@ -227,7 +238,8 @@ if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m
       if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
       if (seen == 0) print "COULD NOT CHECK whether it reaches Telopi. Look at the Kafka dashboard in your Grafana."
       else if (sent <= 0) print "NOTHING ABOUT KAFKA HAS REACHED TELOPI. An error above is the reason. No error? Start the second Alloy again, then check again."
-      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started.\n", sent
+      else if (unread || answered == 0) printf "KAFKA COULD NOT BE READ just now, or only in part. An error above is the reason. No error? Kafka took longer than 10 seconds. Telopi has %d metric values from before.\n", sent
+      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started. Kafka was read just now.\n", sent
     }'
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
@@ -238,10 +250,14 @@ fi
 
 ### What the last line means
 
-The check asks the second Alloy how much Telopi has taken from it.
+The check lets the second Alloy read Kafka once more, and asks it how much
+Telopi has taken from it.
 
 - **Telopi has received your Kafka data:** all is well. The cluster shows on
   the dashboard within a few minutes.
+- **KAFKA COULD NOT BE READ just now, or only in part:** it worked before. Is
+  Kafka running? The table explains the error above. An error that names one
+  topic or group concerns only that one; the rest still arrives.
 - **NOTHING ABOUT KAFKA HAS REACHED TELOPI:** Alloy reads Kafka, but nothing
   arrives. `401` in a line above means a wrong username or password: run the
   steps of **Connect** again, then start the second Alloy again. `Failed to

@@ -20,13 +20,19 @@ NOTHING, PART = "NOTHING HAS REACHED TELOPI", "ONLY PART HAS REACHED TELOPI"
 UNKNOWN, ARRIVED = "COULD NOT CHECK", "Telopi has received your data"
 REFUSED = 'level=error msg="non-recoverable error" err="server returned HTTP status 401 Unauthorized"'
 BLOCKED = 'level=warn msg="Failed to send batch, retrying" err="i/o timeout"'
-# One stand-in for every command: it answers by what it was asked.
+# One stand-in for every command: it answers by what it was asked. For curl this machine has a proxy,
+# which does not know what 127.0.0.1 is here.
 FAKE = """#!/bin/sh
 case "$(basename "$0") $*" in
   sleep*|"sudo true") ;;
   sudo*) exec "$@" ;;
   *" logs "*|journalctl*) cat "$FAKES/log" ;;
-  *" exec "*|curl*) [ -s "$FAKES/numbers" ] && cat "$FAKES/numbers" || exit 1 ;;
+  curl*127.0.0.1*|curl*localhost*)
+    case "$*" in *"--noproxy * "*) ;; *) exit 7 ;; esac
+    case "$*" in *prometheus.exporter.kafka*) cat "$FAKES/kafka"; exit ;; esac
+    [ -s "$FAKES/numbers" ] && cat "$FAKES/numbers" || exit 1 ;;
+  *" exec "*prometheus.exporter.kafka*) [ -s "$FAKES/kafka" ] && cat "$FAKES/kafka" || exit 1 ;;
+  *" exec "*) [ -s "$FAKES/numbers" ] && cat "$FAKES/numbers" || exit 1 ;;
   systemctl*) echo active ;;
 esac
 """
@@ -59,16 +65,27 @@ def kafka_checks():
     return {name: re.findall(r"^```bash\n(.*?)^```$", part, re.M | re.S)[-1] for name, part in parts.items()}
 
 
+def all_code():
+    """(file, code) of everything a guide of the catalog gives to paste into a terminal."""
+    for path in sorted((ROOT / "platforms").glob("*/platform.yaml")):
+        for step in yaml.safe_load(path.read_text(encoding="utf-8")).get("steps") or []:
+            yield str(path.relative_to(ROOT)), step.get("code") or ""
+    for path in sorted((ROOT / "integrations").glob("*/README.md")):
+        for code in re.findall(r"^```(?:bash|sh|shell)\n(.*?)^```$", path.read_text(encoding="utf-8"), re.M | re.S):
+            yield str(path.relative_to(ROOT)), code
+
+
 def last_step(platform, log, page):
     """What the platform's last step prints."""
     return output(last_code(platform), log, page)
 
 
-def output(code, log, page):
+def output(code, log, page, kafka=""):
     with tempfile.TemporaryDirectory() as d:
         folder = pathlib.Path(d)
         (folder / "log").write_text(log + "\n" if log else "")
         (folder / "numbers").write_text(page)
+        (folder / "kafka").write_text(kafka)
         for name in ("kubectl", "docker", "curl", "sudo", "systemctl", "journalctl", "sleep"):
             (folder / name).write_text(FAKE)
             (folder / name).chmod(0o755)
@@ -126,6 +143,14 @@ class LastStep(unittest.TestCase):
         for name, code in kafka_checks().items():
             self.assertNotRegex(code, r"(?m)^\s*#|!", name)
 
+    def test_this_machine_is_asked_past_a_proxy(self):
+        """In every guide: with a proxy set, curl would ask the proxy for 127.0.0.1 and get no answer."""
+        asked = [(file, line.strip()) for file, code in all_code() for line in code.replace("\\\n", " ").splitlines()
+                 if re.search(r"\b(curl|wget)\b.*(127\.0\.0\.1|localhost|\[::1\])", line)]
+        self.assertGreaterEqual(len({file for file, _ in asked}), 2, "no longer finds the guides' code")
+        for file, line in asked:
+            self.assertRegex(line, r"\bcurl\b.* --noproxy '\*' ", file)
+
     def test_a_blocked_network_that_opened_again(self):
         self.each(ARRIVED, ": 2000 metric values", total=6000, retried=4000, nodes=900, logs=5)
 
@@ -147,17 +172,24 @@ class KafkaGuide(unittest.TestCase):
     """The check of the second Alloy, which reads only Kafka."""
 
     def test_its_last_line(self):
-        nothing, unknown, arrived = "NOTHING ABOUT KAFKA", "COULD NOT CHECK", "Telopi has received your Kafka data: 300 metric"
-        cases = {"arrived": ("", {"total": 300}, arrived), "the next batch waits": ("", {"total": 300, "pending": 300}, arrived),
-                 "wrong password": (REFUSED, {"total": 300, "failed": 300}, nothing),
-                 "blocked": (BLOCKED, {"total": 900, "retried": 600, "pending": 600, "ended": False}, nothing),
-                 "nothing to send": ("", {"ended": False}, nothing), "another Alloy answers": ("", None, unknown)}
+        nothing, unknown, unread = "NOTHING ABOUT KAFKA", "COULD NOT CHECK", "KAFKA COULD NOT BE READ"
+        arrived = "Telopi has received your Kafka data: 300 metric"
+        brokers, error = "kafka_brokers 1\n", 'level=error msg="cannot get consumer group" component_id=prometheus.exporter.kafka.kafka err=EOF'
+        cases = {"arrived": ("", brokers, {"total": 300}, arrived),
+                 "the next batch waits": ("", brokers, {"total": 300, "pending": 300}, arrived),
+                 # The exporter still gives the count of brokers it remembers.
+                 "Kafka stopped": (error, brokers, {"total": 300}, unread),
+                 "Kafka never answers": ("", "", {"total": 300}, unread),
+                 "wrong password": (REFUSED, brokers, {"total": 300, "failed": 300}, nothing),
+                 "blocked": (BLOCKED, brokers, {"total": 900, "retried": 600, "pending": 600, "ended": False}, nothing),
+                 "nothing to send": ("", brokers, {"ended": False}, nothing),
+                 "another Alloy answers": ("", "", None, unknown)}
         for part, code in kafka_checks().items():
-            for case, (log, counts, line) in cases.items():
+            for case, (log, kafka, counts, line) in cases.items():
                 with self.subTest(f"{part}: {case}"):
                     page = numbers("machines", total=9) if counts is None else numbers("kafka", **counts)
-                    text = output(code, log, page)
-                    self.assertEqual([x for x in (nothing, unknown, arrived) if x in text], [line], text)
+                    text = output(code, log, page, kafka)
+                    self.assertEqual([x for x in (nothing, unknown, unread, arrived) if x in text], [line], text)
 
 
 if __name__ == "__main__":

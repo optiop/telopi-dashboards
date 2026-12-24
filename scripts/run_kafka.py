@@ -10,6 +10,7 @@ this checks that the rest still arrives. It takes the commands from integrations
   2. Kafka's code in one Alloy with other code, as the guide forbids: Alloy must not start.
      If it does one day, the second Alloy is not needed any more;
   3. the guide's again with Kafka's address: the check must say all is well, and Kafka's metrics arrive;
+     then Kafka stops: the check alone must say that Kafka cannot be read any more;
   4. Kafka's address, and one for Telopi that nothing answers: the check must say that nothing arrived.
 Needs what run_platform.py needs, and starts a throwaway Kafka in Docker.
 """
@@ -29,7 +30,8 @@ SECTIONS = {"linux": "On a Linux machine", "docker": "With Docker Compose", "kub
 
 
 # What the check says at its end.
-NOTHING, ARRIVED = "NOTHING ABOUT KAFKA HAS REACHED TELOPI", r"^Telopi has received your Kafka data: [1-9]"
+NOTHING, UNREAD = "NOTHING ABOUT KAFKA HAS REACHED TELOPI", "KAFKA COULD NOT BE READ"
+ARRIVED = r"^Telopi has received your Kafka data: [1-9]"
 
 
 def blocks(platform):
@@ -47,7 +49,7 @@ def snippet(ingest, address):
     return code
 
 
-def guide(platform, address, broken=False):
+def guide(platform, address, broken=False, only_check=False):
     """Every block of the guide for this address, as the customer runs them; the output of the last, the check."""
     folder, text = platform.cwd(platform.dir), ""
     code = snippet(platform.ingest, address)
@@ -57,7 +59,7 @@ def guide(platform, address, broken=False):
     if platform.id == "linux":
         rp.run("docker", "cp", str(folder / "kafka.alloy"), f"{rp.MACHINE}:/etc/alloy/kafka.alloy")
         rp.run("docker", "exec", rp.MACHINE, "sh", "-c", "chown root:root /etc/alloy/kafka.alloy && chmod 600 /etc/alloy/kafka.alloy")
-    for language, code in blocks(platform.id):
+    for language, code in blocks(platform.id)[-1 if only_check else 0:]:
         if language == "yaml":
             (folder / "compose.override.yaml").write_text(code, encoding="utf-8")
             continue
@@ -125,7 +127,7 @@ def main():
         print("Round 1: the platform's steps, then Kafka at an address nothing answers", flush=True)
         platform.round(rp.FIRST, rp.PASSWORD, check=False)
         text = guide(platform, f"{rp.address()}:1")
-        if "Alloy cannot read Kafka" not in text or "connection refused" not in text or "logs no error" in text:
+        if "Alloy cannot read Kafka" not in text or "connection refused" not in text or "Telopi has received" in text:
             rp.problem("the check does not say that Kafka refuses the connection")
         if missing := rp.arrived(platform.metrics, rp.FIRST):
             rp.problem(f"did not arrive while Kafka cannot be reached: {', '.join(missing)}")
@@ -142,10 +144,18 @@ def main():
         print("Round 3: the guide again, with Kafka's address", flush=True)
         start_kafka(rp.address())
         text = guide(platform, f"{rp.address()}:9092")
-        if "Alloy reads Kafka and logs no error." not in text or not re.search(ARRIVED, text, re.M):
+        if "Alloy's log shows no error." not in text or not re.search(ARRIVED, text, re.M):
             rp.problem("the check does not say that Alloy reads Kafka, and that its data arrived")
         if missing := rp.arrived(["kafka_brokers", *platform.metrics], rp.FIRST):
             rp.problem(f"did not arrive with Kafka running: {', '.join(missing)}")
+
+        print("Round 3b: the check alone, after Kafka stopped", flush=True)
+        rp.run("docker", "stop", "-t", "5", KAFKA)
+        text = guide(platform, f"{rp.address()}:9092", only_check=True)
+        if UNREAD not in text or "level=error" not in text or re.search(ARRIVED, text, re.M):
+            rp.problem("the check does not say that Kafka cannot be read any more")
+        rp.run("docker", "rm", "-f", KAFKA)
+        start_kafka(rp.address())
 
         print("Round 4: Kafka is there, Telopi is not", flush=True)
         platform.ingest = f"http://{rp.address()}:1/c-test"
