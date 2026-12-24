@@ -348,6 +348,10 @@ Only a step's `code` is filled, and only with these:
   Secret (`--from-env-file=/dev/stdin`) or a Compose `.env`. So the password
   is in no shell history and no process list, and `${PASSWORD}`, a literal
   or `--from-literal` never appears in a step.
+- **The step that asks for the password says at once whether Telopi takes the
+  key** (Linux, Docker, Kubernetes): it stops on an empty password or a code
+  with no key's username, then sends an empty request to the metrics address.
+  A 401 is asked again for a minute, since a new key needs that long.
 - **A snippet a platform embeds** uses only `${INGEST_URL}`, `${USERNAME}`
   and `${ENVIRONMENT}`: Connect asks for nothing else.
 - **The last step tells whether the data arrived**: its title starts with
@@ -366,7 +370,16 @@ Only a step's `code` is filled, and only with these:
   error and sends nothing. So the check ends with Alloy's own count of what
   the stack took, or says *NOTHING HAS REACHED TELOPI* and what to do. Alloy
   counts each attempt as sent, so the retried and failed ones are taken off,
-  and nothing counts until a batch has ended. Where Alloy does not answer, it says *COULD NOT CHECK*.
+  and nothing counts until a batch has ended. Where Alloy does not answer,
+  it says *COULD NOT CHECK*.
+- **What arrived before is not enough either**: on Linux, Docker and
+  Kubernetes the check reads the counts twice, 75 seconds apart. If no batch of
+  metrics ended in between, or more was refused than taken, it says *SENDING TO
+  TELOPI FAILS just now*. Alloy sends metrics once a minute, so a shorter time
+  misses a batch, and its log hides a repeated error for a minute, so the log
+  is no sign. Logs (Kubernetes) come when a pod writes and are tried again
+  after up to five minutes, so there the sign is a batch that has begun and
+  not ended. macOS (beta) reads no counts yet: its check shows only the errors.
   `scripts/arrival_check_test.py` runs these steps against made-up counts.
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);
