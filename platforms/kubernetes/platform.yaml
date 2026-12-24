@@ -73,9 +73,16 @@ steps:
       read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
       echo
       [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
-      printf 'TELOPI_PASSWORD=%s\n' "$TELOPI_PASSWORD" |
-        kubectl --namespace telopi create secret generic telopi-alloy --from-env-file=/dev/stdin \
-          --dry-run=client -o yaml | kubectl apply -f - ||
+      # In a Secret that is there already only the password changes: other entries stay.
+      { have="$(kubectl --namespace telopi get secret telopi-alloy --ignore-not-found -o name)" &&
+        if [ -n "$have" ]; then
+          printf '{"data":{"TELOPI_PASSWORD":"%s"}}' "$(printf %s "$TELOPI_PASSWORD" | base64 | tr -d '\n')" |
+            kubectl --namespace telopi patch secret telopi-alloy --type merge --patch-file /dev/stdin
+        else
+          printf 'TELOPI_PASSWORD=%s\n' "$TELOPI_PASSWORD" |
+            kubectl --namespace telopi create secret generic telopi-alloy --from-env-file=/dev/stdin \
+              --dry-run=client -o yaml | kubectl apply -f -
+        fi; } ||
         { echo "STOPPED: the Secret was not written. The error above is the reason."; exit 1; }
 
       command -v curl >/dev/null || { echo "Saved. Go on with the next step."; exit 0; }
@@ -101,16 +108,97 @@ steps:
       the logs of every pod in every namespace, with any password or personal
       data your apps write there, and they count towards your plan's logs. To
       leave a namespace out, copy the rule from the comment in the code to
-      the place it names, without the slashes, before you run it.
+      the place it names, without the slashes, before you run it. Run it
+      again to change the key or the environment: what you added to the
+      configuration, such as MySQL, stays and gets the new key too, and a
+      namespace you left out stays left out. Only Telopi's own part is
+      written anew. A copy from before is kept in this folder.
     language: bash
     code: |
-      cat > config.alloy <<'ALLOY' &&
+      bash <<'TELOPI'
+      set -euo pipefail
+      trap 'echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."' ERR
+
+      # The configuration in the cluster counts: it may come from another computer.
+      # All of it but Telopi's own part stays.
+      old="$(kubectl --namespace telopi get configmap telopi-alloy --ignore-not-found -o jsonpath='{.data.config\.alloy}')"
+      kafka="$(kubectl --namespace telopi get configmap telopi-alloy-kafka --ignore-not-found -o jsonpath='{.data.config\.alloy}')"
+      IFS= read -r -d '' new <<'ALLOY' || true
       ${SNIPPET}
       ALLOY
+      merged="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' -v file='the ConfigMap telopi-alloy' '
+        # The new part, then what else the old configuration has (it is read twice).
+        # The blocks of Telopi are the ones that the new part names too.
+        {
+          first = 0
+          if (inside == 0 && match($0, /^[ \t]*[a-z][a-z0-9_.]* "[^"]*" [{]/)) {
+            name = substr($0, 1, RLENGTH); indent = name; sub(/[^ \t].*/, "", indent); sub(/^[ \t]*/, "", name)
+            if (pass == 1) ours[name] = 1
+            if (name in ours) { inside = first = 1; block = name }
+          }
+          mine = inside
+          if (inside && (first ? $0 ~ /[}][ \t]*$/ : index($0, indent "}") == 1)) inside = 0
+          # A rule that leaves namespaces out of the logs, as the comment there says.
+          rule = ""
+          if (mine && block == "discovery.relabel \"kubernetes_logs\" {") {
+            if ($0 ~ /^[ \t]*rule [{]/) { open = 1; text = "" }
+            if (open) text = text $0 "\n"
+            if (open && $0 ~ /^[ \t]*[}]/) { open = 0; rule = text }
+            if (rule !~ /__meta_kubernetes_namespace"/ || rule !~ /"(drop|keep)"/) rule = ""
+          }
+        }
+        pass == 1 { new[++lines] = $0; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
+        pass == 2 {
+          if (mine && $0 ~ /^[ \t]*url[ \t]*=/ && match($0, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr($0, RSTART + 1, RLENGTH - 20)
+          if (chosen == 0) rules = rules rule
+          next
+        }
+        mine { comment = ""; gone = 1; next }
+        /^\/\// { kept = kept held; held = ""; comment = comment $0 "\n"; next }
+        comment { if (NF || about == "" || index(comment, about) != 1) { kept = kept comment; gone = 0 } else gone = 1; comment = "" }
+        NF == 0 { if (gone == 0) kept = kept held "\n"; held = ""; next }
+        {
+          gone = 0
+          if ($0 ~ /^[a-z][a-z0-9_.]* "[^"]*" [{]/) { split($0, word, "\""); if (seen[word[2]]++ == 0) names = names ", " word[2] }
+          # What uses the password that comes with the new key gets its username and address.
+          if (old && $0 ~ /^[ \t]*url[ \t]*=/ && (at = index($0, "\"" old "/"))) $0 = substr($0, 1, at) address substr($0, at + 1 + length(old))
+          if (held && $0 ~ /^[ \t]*password[ \t]*=.*TELOPI_PASSWORD/) sub(/"[^"]*"/, "\"" user "\"", held)
+          kept = kept held; held = ""
+          if ($0 ~ /^[ \t]*username[ \t]*=/) held = $0 "\n"; else kept = kept $0 "\n"
+        }
+        END {
+          kept = kept comment held
+          sub(/^\n+/, "", kept)
+          for (i = 1; i <= lines; i++) {
+            if (new[i] == "discovery.relabel \"kubernetes_logs\" {") logs = 1
+            if (logs && new[i] == "}") { printf "%s", rules; logs = 0 }
+            print new[i]
+          }
+          if (kept ~ /[^ \t\n]/) printf "\n%s", kept
+          if (names) print "What you added to " file " stays: " substr(names, 3) "." > "/dev/stderr"
+          if (rules) print "The namespaces you left out of the logs stay left out." > "/dev/stderr"
+        }' pass=1 <(printf '%s' "$new") pass=2 <(printf '%s\n' "$old") pass=3 <(printf '%s\n' "$old"))"
+
+      # Copies, before anything changes: the cluster's, and another one in this folder.
+      now="$(date +%Y%m%d-%H%M%S)"
+      if [ -n "$old" ] && [ "$old" != "$merged" ]; then
+        printf '%s\n' "$old" > "config.alloy.before-$now"
+        echo "The cluster's configuration as it was before is kept here: config.alloy.before-$now"
+      fi
+      here="$(cat config.alloy 2>/dev/null || true)"
+      if [ -n "$here" ] && [ "$here" != "$merged" ] && [ "$here" != "$old" ]; then
+        cp -p config.alloy "config.alloy.here-before-$now"
+        echo "This folder had another config.alloy, which the cluster did not use. It is kept here: config.alloy.here-before-$now"
+      fi
+      printf '%s\n' "$merged" > config.alloy
       kubectl --namespace telopi create configmap telopi-alloy --from-file=config.alloy \
-        --dry-run=client -o yaml | kubectl apply -f - &&
-      echo "Done. Go on with the next step." ||
-      echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."
+        --dry-run=client -o yaml | kubectl apply -f -
+      case "$kafka" in
+        ''|*'"${USERNAME}"'*) ;;
+        *) echo 'Kafka has an Alloy of its own, which still uses another key. In kafka.alloy, change its username to ${USERNAME}, then write its ConfigMap, telopi-alloy-kafka, again as the Kafka guide says.' ;;
+      esac
+      echo "Done. Go on with the next step."
+      TELOPI
   - title: Install Alloy
     text: >-
       One Alloy for the whole cluster: it reaches each node's kubelet and
@@ -118,14 +206,16 @@ steps:
       gets nodes/proxy, which the chart does not give. It reads the pods'
       logs through the API server too, which the chart's role allows. The
       last command starts it anew, so a password or configuration you changed
-      is used: after such a change, run this step again.
+      is used: after such a change, run this step again. Settings of your
+      own that you gave the chart stay.
     language: bash
     code: |
       kubectl create clusterrole telopi-alloy-kubelet --verb=get --resource=nodes/proxy \
         --dry-run=client -o yaml | kubectl apply -f - &&
       kubectl create clusterrolebinding telopi-alloy-kubelet --clusterrole=telopi-alloy-kubelet \
         --serviceaccount=telopi:alloy --dry-run=client -o yaml | kubectl apply -f - &&
-      helm upgrade --install alloy grafana/alloy --namespace telopi \
+      { helm get values alloy --namespace telopi -o yaml 2>/dev/null || true; } |
+        helm upgrade --install alloy grafana/alloy --namespace telopi -f - \
         --set controller.type=deployment \
         --set controller.replicas=1 \
         --set alloy.configMap.create=false \

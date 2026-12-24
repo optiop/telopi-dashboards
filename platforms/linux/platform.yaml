@@ -75,11 +75,10 @@ steps:
         exit 1
       fi
 
-      # What you added to these two files stays. put FILE TEXT writes a file
-      # when its text is new, and first keeps a copy of what was there.
+      # put FILE TEXT writes a file when its text is new, and first keeps a copy.
       copies=""
       put() {
-        [ "$(cat "$1")" != "$2" ] || return 0
+        [ ! -e "$1" ] || [ "$(cat "$1")" != "$2" ] || return 0
         if [ -n "$had" ] && [ -s "$1" ]; then
           copy="$1.before-$(date +%Y%m%d-%H%M%S)"
           cp -p "$1" "$copy" || return 1
@@ -88,36 +87,71 @@ steps:
         printf '%s\n' "$2" > "$1"
       }
 
-      # Of the configuration, all but Telopi's blocks named "machines" is kept.
-      # Blocks that use the password below get its username and address too.
-      touch /etc/alloy/config.alloy
-      kept=""
-      [ -z "$had" ] || kept="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' '
-        /^[ \t]*prometheus[.](exporter[.]unix|scrape|remote_write) "machines" [{]/ { ours = 1; match($0, /^[ \t]*/); indent = substr($0, 1, RLENGTH) }
-        NR == FNR {
-          if (ours && /^[ \t]*url[ \t]*=/ && match($0, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr($0, RSTART + 1, RLENGTH - 20)
-          if (index($0, indent "}") == 1) ours = 0
-          next
-        }
-        ours { if (index($0, indent "}") == 1) ours = 0; next }
-        /^\/\/ Machines: / { about = 1 }
-        about { if (/^\/\//) next; about = 0 }
-        old && /^[ \t]*url[ \t]*=/ && (at = index($0, "\"" old "/")) { $0 = substr($0, 1, at) address substr($0, at + 1 + length(old)) }
-        waits { if (/^[ \t]*password[ \t]*=.*TELOPI_PASSWORD/) sub(/"[^"]*"/, "\"" user "\"", line); print line; waits = 0 }
-        /^[ \t]*username[ \t]*=/ { line = $0; waits = 1; next }
-        NF || any { any = 1; print }
-        END { if (waits) print line }' /etc/alloy/config.alloy /etc/alloy/config.alloy)"
+      # All but Telopi's own part of the configuration stays.
+      old=""
+      [ -z "$had" ] || old="$(cat /etc/alloy/config.alloy)"
       # The package's own sample sends nothing anywhere: it goes.
-      case "$kept" in
+      case "$old" in
         *url*=*) ;;
-        *"// Sample config for Alloy."*"TODO: components to forward metrics to"*) kept="" ;;
+        *"// Sample config for Alloy."*"TODO: components to forward metrics to"*) old="" ;;
       esac
-      IFS= read -r -d '' config <<'ALLOY' || true
+      IFS= read -r -d '' new <<'ALLOY' || true
       ${SNIPPET}
       ALLOY
-      [ -z "$kept" ] || config="$config
-      $kept"
-      put /etc/alloy/config.alloy "$(printf '%s' "$config")"
+      echo
+      merged="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' -v file=/etc/alloy/config.alloy '
+        # The new part, then what else the old configuration has (it is read twice).
+        # The blocks of Telopi are the ones that the new part names too.
+        {
+          first = 0
+          if (inside == 0 && match($0, /^[ \t]*[a-z][a-z0-9_.]* "[^"]*" [{]/)) {
+            name = substr($0, 1, RLENGTH); indent = name; sub(/[^ \t].*/, "", indent); sub(/^[ \t]*/, "", name)
+            if (pass == 1) ours[name] = 1
+            if (name in ours) { inside = first = 1; block = name }
+          }
+          mine = inside
+          if (inside && (first ? $0 ~ /[}][ \t]*$/ : index($0, indent "}") == 1)) inside = 0
+          # A rule that leaves namespaces out of the logs, as the comment there says.
+          rule = ""
+          if (mine && block == "discovery.relabel \"kubernetes_logs\" {") {
+            if ($0 ~ /^[ \t]*rule [{]/) { open = 1; text = "" }
+            if (open) text = text $0 "\n"
+            if (open && $0 ~ /^[ \t]*[}]/) { open = 0; rule = text }
+            if (rule !~ /__meta_kubernetes_namespace"/ || rule !~ /"(drop|keep)"/) rule = ""
+          }
+        }
+        pass == 1 { new[++lines] = $0; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
+        pass == 2 {
+          if (mine && $0 ~ /^[ \t]*url[ \t]*=/ && match($0, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr($0, RSTART + 1, RLENGTH - 20)
+          if (chosen == 0) rules = rules rule
+          next
+        }
+        mine { comment = ""; gone = 1; next }
+        /^\/\// { kept = kept held; held = ""; comment = comment $0 "\n"; next }
+        comment { if (NF || about == "" || index(comment, about) != 1) { kept = kept comment; gone = 0 } else gone = 1; comment = "" }
+        NF == 0 { if (gone == 0) kept = kept held "\n"; held = ""; next }
+        {
+          gone = 0
+          if ($0 ~ /^[a-z][a-z0-9_.]* "[^"]*" [{]/) { split($0, word, "\""); if (seen[word[2]]++ == 0) names = names ", " word[2] }
+          # What uses the password that comes with the new key gets its username and address.
+          if (old && $0 ~ /^[ \t]*url[ \t]*=/ && (at = index($0, "\"" old "/"))) $0 = substr($0, 1, at) address substr($0, at + 1 + length(old))
+          if (held && $0 ~ /^[ \t]*password[ \t]*=.*TELOPI_PASSWORD/) sub(/"[^"]*"/, "\"" user "\"", held)
+          kept = kept held; held = ""
+          if ($0 ~ /^[ \t]*username[ \t]*=/) held = $0 "\n"; else kept = kept $0 "\n"
+        }
+        END {
+          kept = kept comment held
+          sub(/^\n+/, "", kept)
+          for (i = 1; i <= lines; i++) {
+            if (new[i] == "discovery.relabel \"kubernetes_logs\" {") logs = 1
+            if (logs && new[i] == "}") { printf "%s", rules; logs = 0 }
+            print new[i]
+          }
+          if (kept ~ /[^ \t\n]/) printf "\n%s", kept
+          if (names) print "What you added to " file " stays: " substr(names, 3) "." > "/dev/stderr"
+          if (rules) print "The namespaces you left out of the logs stay left out." > "/dev/stderr"
+        }' pass=1 <(printf '%s' "$new") pass=2 <(printf '%s\n' "$old") pass=3 <(printf '%s\n' "$old"))"
+      put /etc/alloy/config.alloy "$merged"
       # It has no secret; only Alloy reads it.
       chown alloy:alloy /etc/alloy/config.alloy
       chmod 600 /etc/alloy/config.alloy
@@ -132,9 +166,6 @@ steps:
         grep -v '^TELOPI_PASSWORD[=]' /etc/default/alloy || true
         printf "TELOPI_PASSWORD='%s'\n" "$TELOPI_PASSWORD")"
 
-      names="$(printf '%s\n' "$kept" | awk '/^[a-z][a-z0-9_.]* "[^"]*" [{]/ { gsub(/"/, "", $2); if (seen[$2]++ == 0) all = all ", " $2 } END { print substr(all, 3) }')"
-      echo
-      [ -z "$names" ] || echo "What you added to /etc/alloy/config.alloy stays: $names."
       [ -z "$copies" ] || echo "Your files as they were before are kept here:$copies"
       if [ -s /etc/alloy/kafka.alloy ] && ! grep -qF '"${USERNAME}"' /etc/alloy/kafka.alloy; then
         echo 'Kafka has an Alloy of its own, which still uses another key. In /etc/alloy/kafka.alloy, change its username to ${USERNAME}, then run: sudo systemctl restart telopi-kafka'

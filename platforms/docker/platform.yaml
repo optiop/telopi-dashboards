@@ -17,14 +17,95 @@ steps:
       mounted read-only, so the metrics, disks included, are the host's, not
       the container's. Its own page listens on 127.0.0.1:12399, not Alloy's
       usual 12345, so it does not clash with an Alloy already on the host.
-      To change the environment or the key later, run every step again.
+      To change the environment or the key later, run every step again. What
+      you added to config.alloy or .env, such as MySQL, stays and gets the
+      new key too; only Telopi's own part, the blocks named "machines", is
+      written anew. Before a change, a copy of each file is kept beside it.
+      Changes to compose.yaml belong in compose.override.yaml.
     language: bash
     code: |
       [ "${PWD##*/}" = telopi-alloy ] || { mkdir -p telopi-alloy && cd telopi-alloy; }
-      cat > config.alloy <<'ALLOY'
+      bash <<'TELOPI'
+      set -euo pipefail
+      case '${USERNAME}' in
+        YOUR_*|'<'*) echo "STOPPED: this code has no ingest key yet. Choose or create one at the top of Connect's page, then copy this step again."; exit 1 ;;
+      esac
+      trap 'echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."' ERR
+
+      # put FILE TEXT writes a file when its text is new, and first keeps a copy.
+      copies=""
+      put() {
+        [ ! -e "$1" ] || [ "$(cat "$1")" != "$2" ] || return 0
+        if [ -s "$1" ]; then
+          copy="$1.before-$(date +%Y%m%d-%H%M%S)"
+          cp -p "$1" "$copy" || return 1
+          copies="$copies $copy"
+        fi
+        printf '%s\n' "$2" > "$1"
+      }
+
+      # All but Telopi's own part of the configuration stays.
+      old=""
+      [ ! -e config.alloy ] || old="$(cat config.alloy)"
+      IFS= read -r -d '' new <<'ALLOY' || true
       ${SNIPPET}
       ALLOY
-      cat > compose.yaml <<'COMPOSE'
+      merged="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' -v file=config.alloy '
+        # The new part, then what else the old configuration has (it is read twice).
+        # The blocks of Telopi are the ones that the new part names too.
+        {
+          first = 0
+          if (inside == 0 && match($0, /^[ \t]*[a-z][a-z0-9_.]* "[^"]*" [{]/)) {
+            name = substr($0, 1, RLENGTH); indent = name; sub(/[^ \t].*/, "", indent); sub(/^[ \t]*/, "", name)
+            if (pass == 1) ours[name] = 1
+            if (name in ours) { inside = first = 1; block = name }
+          }
+          mine = inside
+          if (inside && (first ? $0 ~ /[}][ \t]*$/ : index($0, indent "}") == 1)) inside = 0
+          # A rule that leaves namespaces out of the logs, as the comment there says.
+          rule = ""
+          if (mine && block == "discovery.relabel \"kubernetes_logs\" {") {
+            if ($0 ~ /^[ \t]*rule [{]/) { open = 1; text = "" }
+            if (open) text = text $0 "\n"
+            if (open && $0 ~ /^[ \t]*[}]/) { open = 0; rule = text }
+            if (rule !~ /__meta_kubernetes_namespace"/ || rule !~ /"(drop|keep)"/) rule = ""
+          }
+        }
+        pass == 1 { new[++lines] = $0; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
+        pass == 2 {
+          if (mine && $0 ~ /^[ \t]*url[ \t]*=/ && match($0, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr($0, RSTART + 1, RLENGTH - 20)
+          if (chosen == 0) rules = rules rule
+          next
+        }
+        mine { comment = ""; gone = 1; next }
+        /^\/\// { kept = kept held; held = ""; comment = comment $0 "\n"; next }
+        comment { if (NF || about == "" || index(comment, about) != 1) { kept = kept comment; gone = 0 } else gone = 1; comment = "" }
+        NF == 0 { if (gone == 0) kept = kept held "\n"; held = ""; next }
+        {
+          gone = 0
+          if ($0 ~ /^[a-z][a-z0-9_.]* "[^"]*" [{]/) { split($0, word, "\""); if (seen[word[2]]++ == 0) names = names ", " word[2] }
+          # What uses the password that comes with the new key gets its username and address.
+          if (old && $0 ~ /^[ \t]*url[ \t]*=/ && (at = index($0, "\"" old "/"))) $0 = substr($0, 1, at) address substr($0, at + 1 + length(old))
+          if (held && $0 ~ /^[ \t]*password[ \t]*=.*TELOPI_PASSWORD/) sub(/"[^"]*"/, "\"" user "\"", held)
+          kept = kept held; held = ""
+          if ($0 ~ /^[ \t]*username[ \t]*=/) held = $0 "\n"; else kept = kept $0 "\n"
+        }
+        END {
+          kept = kept comment held
+          sub(/^\n+/, "", kept)
+          for (i = 1; i <= lines; i++) {
+            if (new[i] == "discovery.relabel \"kubernetes_logs\" {") logs = 1
+            if (logs && new[i] == "}") { printf "%s", rules; logs = 0 }
+            print new[i]
+          }
+          if (kept ~ /[^ \t\n]/) printf "\n%s", kept
+          if (names) print "What you added to " file " stays: " substr(names, 3) "." > "/dev/stderr"
+          if (rules) print "The namespaces you left out of the logs stay left out." > "/dev/stderr"
+        }' pass=1 <(printf '%s' "$new") pass=2 <(printf '%s\n' "$old") pass=3 <(printf '%s\n' "$old"))"
+      put config.alloy "$merged"
+      configs="$copies"
+
+      IFS= read -r -d '' compose <<'COMPOSE' || true
       services:
         alloy:
           image: grafana/alloy:v1.23.0
@@ -43,6 +124,14 @@ steps:
       volumes:
         alloy-data:
       COMPOSE
+      put compose.yaml "$(printf '%s' "$compose")"
+      [ -z "$copies" ] || echo "Your files as they were before are kept here:$copies"
+      [ "$copies" = "$configs" ] || echo "compose.yaml is written anew. Did you change it? Put your lines in compose.override.yaml: Docker reads both, and this step leaves that file alone."
+      if [ -s kafka.alloy ] && ! grep -qF '"${USERNAME}"' kafka.alloy; then
+        echo 'Kafka has an Alloy of its own, which still uses another key. In kafka.alloy, change its username to ${USERNAME} before you go on.'
+      fi
+      echo "Done. Go on with the next step."
+      TELOPI
   - title: Put the password in .env
     text: >-
       In the same folder, paste your ingest key's password when this asks:
@@ -63,7 +152,16 @@ steps:
       [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
       touch .env
       chmod 600 .env
-      printf "TELOPI_PASSWORD='%s'\n" "$TELOPI_PASSWORD" > .env
+      # Other lines stay. A copy of the file as it was is kept, which only you read.
+      others="$(grep -v '^TELOPI_PASSWORD[=]' .env || true)"
+      new="${others:+$others
+      }TELOPI_PASSWORD='$TELOPI_PASSWORD'"
+      if [ -s .env ] && [ "$(cat .env)" != "$new" ]; then
+        copy=".env.before-$(date +%Y%m%d-%H%M%S)"
+        cp -p .env "$copy" || { echo "STOPPED: .env could not be copied, and nothing was changed. The error above is the reason."; exit 1; }
+        echo ".env as it was before is kept here: $copy"
+      fi
+      printf '%s\n' "$new" > .env
 
       command -v curl >/dev/null || { echo "Saved. Go on with the next step."; exit 0; }
       # Telopi says at once whether it takes this key: an empty request, and
