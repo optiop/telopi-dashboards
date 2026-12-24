@@ -359,10 +359,15 @@ Only a step's `code` is filled, and only with these:
 - **Every step can be run again**, to correct a password or change the
   environment or the key, and the change takes effect: a step that starts
   the agent restarts one that already runs. Alloy sends once a minute, so a
-  check waits before it says *No errors*, and shows no error from before the
-  last start. It also shows Alloy's warnings about data it could not send: a
-  blocked network logs no error. Where the log cannot be read, it does not
-  say *No errors*.
+  check waits before it looks, and shows no error from before the last start.
+  It also shows Alloy's warnings about data it could not send: a blocked
+  network logs no error.
+- **No error is not enough**: an Alloy that finds nothing to read logs no
+  error and sends nothing. So the check ends with Alloy's own count of what
+  the stack took, or says *NOTHING HAS REACHED TELOPI* and what to do. Alloy
+  counts each attempt as sent, so the retried and failed ones are taken off,
+  and nothing counts until a batch has ended. Where Alloy does not answer, it says *COULD NOT CHECK*.
+  `scripts/arrival_check_test.py` runs these steps against made-up counts.
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);
   a platform it does not run, such as macOS, is tried by hand.
