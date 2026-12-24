@@ -26,6 +26,7 @@ import re
 import secrets
 import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -269,9 +270,11 @@ class Platform:
 
 
 def address():
-    """This machine's address as a container reaches it."""
-    if sys.platform == "darwin":  # Docker Desktop
-        return "host.docker.internal"
+    """This machine's address as a container reaches it, and this machine too: some steps ask Telopi from here."""
+    if sys.platform == "darwin":  # Docker Desktop's host.docker.internal is a name only containers know.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # sends nothing: it only picks the network card
+            return s.getsockname()[0]
     return run("hostname", "-I").stdout.split()[0]
 
 
@@ -280,7 +283,7 @@ def main():
         raise SystemExit(__doc__)
     server = http.server.ThreadingHTTPServer(("", 0), Receiver)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    run("docker", "rm", "-f", PROMETHEUS, check=False)
+    run("docker", "rm", "-f", "-v", PROMETHEUS, check=False)
     run("docker", "run", "-d", "--name", PROMETHEUS, "-p", "127.0.0.1:9099:9090", "prom/prometheus:v3.5.0",
         "--config.file=/etc/prometheus/prometheus.yml", "--web.enable-remote-write-receiver")
     platform = Platform(sys.argv[1], f"http://{address()}:{server.server_port}/c-test")
@@ -341,7 +344,7 @@ def main():
         if problems or sys.exc_info()[0]:
             platform.explain()
         platform.stop()
-        run("docker", "rm", "-f", PROMETHEUS, check=False)
+        run("docker", "rm", "-f", "-v", PROMETHEUS, check=False)
     print(f"{sys.argv[1]}: {len(problems)} problems, {len(received)} requests received")
     for p in problems:
         print(f"  - {p}")
