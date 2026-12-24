@@ -114,22 +114,24 @@ sudo systemctl restart telopi-kafka
 
 ```bash
 echo "Checking in two minutes."
-sudo true && sleep 45 && { before="$(curl -s --noproxy '*' http://127.0.0.1:12346/metrics | grep '^prometheus_remote_storage')"; sleep 75; } && if curl -fs --noproxy '*' http://127.0.0.1:12346/-/ready >/dev/null; then
+sudo true && sleep 45 && { before="$(curl -s --noproxy '*' http://127.0.0.1:12346/metrics | grep -E '^(prometheus_remote_storage|process_start_time)_')"; sleep 75; } && if curl -fs --noproxy '*' http://127.0.0.1:12346/-/ready >/dev/null; then
   start="$(date +%s)"
   kafka="$(curl -s --noproxy '*' --max-time 10 http://127.0.0.1:12346/api/v0/component/prometheus.exporter.kafka.kafka/metrics | grep '^kafka_brokers ')"; sleep 1
   sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy's log shows no error."
   { echo "$before"; echo NOW; echo "$kafka"; sudo journalctl -u telopi-kafka --since "@$start" --no-pager; curl -s --noproxy '*' http://127.0.0.1:12346/metrics; } |
   awk '
-    /^NOW$/ { seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
+    /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
     /^kafka_brokers / { answered = 1 }
     /level=error.*prometheus[.]exporter[.]kafka/ { unread = 1 }
+    /^process_start_time_seconds / { start = $2 }
     /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; total += $NF; sent += $NF }
     /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
     /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
     /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kafka"/ { pending += $NF }
     /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kafka"/ { ended += $NF }
     END {
-      if (total < total0) sent0 = failed0 = ended0 = 0
+      if (start == start0 && total >= total0) same = 1
+      if (same == 0) sent0 = failed0 = ended0 = 0
       stuck = (ended == ended0 || sent - sent0 <= failed - failed0)
       if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
       if (seen == 0 || seen0 == 0) print "COULD NOT CHECK whether it reaches Telopi: the second Alloy did not answer. Check again."
@@ -174,22 +176,24 @@ docker compose up -d --force-recreate alloy-kafka
 
 ```bash
 echo "Checking in two minutes."
-docker compose ps alloy-kafka && sleep 45 && { before="$(curl -s --noproxy '*' http://127.0.0.1:12398/metrics | grep '^prometheus_remote_storage')"; sleep 75; } && if curl -fs --noproxy '*' http://127.0.0.1:12398/-/ready >/dev/null; then
+docker compose ps alloy-kafka && sleep 45 && { before="$(curl -s --noproxy '*' http://127.0.0.1:12398/metrics | grep -E '^(prometheus_remote_storage|process_start_time)_')"; sleep 75; } && if curl -fs --noproxy '*' http://127.0.0.1:12398/-/ready >/dev/null; then
   start="$(date +%s)"
   kafka="$(curl -s --noproxy '*' --max-time 10 http://127.0.0.1:12398/api/v0/component/prometheus.exporter.kafka.kafka/metrics | grep '^kafka_brokers ')"; sleep 1
   docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy's log shows no error."
   { echo "$before"; echo NOW; echo "$kafka"; docker compose logs --since "$start" alloy-kafka; curl -s --noproxy '*' http://127.0.0.1:12398/metrics; } |
   awk '
-    /^NOW$/ { seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
+    /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
     /^kafka_brokers / { answered = 1 }
     /level=error.*prometheus[.]exporter[.]kafka/ { unread = 1 }
+    /^process_start_time_seconds / { start = $2 }
     /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; total += $NF; sent += $NF }
     /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
     /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
     /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kafka"/ { pending += $NF }
     /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kafka"/ { ended += $NF }
     END {
-      if (total < total0) sent0 = failed0 = ended0 = 0
+      if (start == start0 && total >= total0) same = 1
+      if (same == 0) sent0 = failed0 = ended0 = 0
       stuck = (ended == ended0 || sent - sent0 <= failed - failed0)
       if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
       if (seen == 0 || seen0 == 0) print "COULD NOT CHECK whether it reaches Telopi: the second Alloy did not answer. Check again."
@@ -233,23 +237,25 @@ kubectl --namespace telopi rollout restart deployment/alloy-kafka
 ```bash
 if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m; then
   sleep 15
-  before="$(kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' | grep '^prometheus_remote_storage')"
+  before="$(kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' | grep -E '^(prometheus_remote_storage|process_start_time)_')"
   sleep 75
   start="$(kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- date -u +%Y-%m-%dT%H:%M:%SZ)"
   kafka="$(kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /api/v0/component/prometheus.exporter.kafka.kafka/metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' 2>/dev/null | grep '^kafka_brokers ')"; sleep 1
   kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy's log shows no error."
   { echo "$before"; echo NOW; echo "$kafka"; kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since-time="$start"; kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3'; } |
   awk '
-    /^NOW$/ { seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
+    /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
     /^kafka_brokers / { answered = 1 }
     /level=error.*prometheus[.]exporter[.]kafka/ { unread = 1 }
+    /^process_start_time_seconds / { start = $2 }
     /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; total += $NF; sent += $NF }
     /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
     /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
     /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kafka"/ { pending += $NF }
     /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kafka"/ { ended += $NF }
     END {
-      if (total < total0) sent0 = failed0 = ended0 = 0
+      if (start == start0 && total >= total0) same = 1
+      if (same == 0) sent0 = failed0 = ended0 = 0
       stuck = (ended == ended0 || sent - sent0 <= failed - failed0)
       if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
       if (seen == 0 || seen0 == 0) print "COULD NOT CHECK whether it reaches Telopi: the second Alloy did not answer. Check again."
@@ -268,7 +274,9 @@ fi
 ### What the last line means
 
 The check lets the second Alloy read Kafka once more. It also reads twice, 75
-seconds apart, how much Telopi has taken from that Alloy.
+seconds apart, how much Telopi has taken from that Alloy. It expects the code
+as it is above: Kafka read every 60 seconds, and Telopi as the only address the
+data goes to.
 
 - **Telopi has received your Kafka data:** Telopi takes the data now, and
   Kafka answered. The cluster shows on the dashboard within a few minutes.
