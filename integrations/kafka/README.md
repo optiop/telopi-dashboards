@@ -73,7 +73,9 @@ portal. First copy the code to an editor and fill in `KAFKA_ADDRESS`,
 `KAFKA_TOPICS`, `KAFKA_GROUPS` and `ENVIRONMENT`.
 
 Is Kafka's code in your `config.alloy` already? Take it out there and restart
-Alloy, then follow these steps.
+Alloy, then follow these steps. Keep the same `KAFKA_ADDRESS`, and start the
+second Alloy within five minutes: otherwise the alert *KafkaSilent* fires,
+although Kafka is fine.
 
 ### On a Linux machine
 
