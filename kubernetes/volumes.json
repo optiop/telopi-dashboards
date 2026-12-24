@@ -582,7 +582,7 @@
               "type": "auto"
             }
           },
-          "noValue": "No claims, or no kube-state-metrics data has arrived yet."
+          "noValue": "No persistent volume claims, or no data yet. To send it, open Connect > Kubernetes in the Telopi portal."
         },
         "overrides": [
           {

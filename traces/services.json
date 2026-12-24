@@ -1,7 +1,7 @@
 {
   "uid": "telopi-services",
   "title": "Services",
-  "description": "Each service that sends traces: requests per second, the share that fail and how long they take (p50, p95, p99), from the span metrics Telopi writes from your traces. A service is its OpenTelemetry service.name; its environment is the resource attribute deployment.environment.name.",
+  "description": "Each service that sends traces: requests per second, the share that fail and how long they take (p50, p95, p99), from the span metrics Telopi writes from your traces. A service is its OpenTelemetry service.name; its environment is the resource attribute deployment.environment.name. Only services that receive requests or messages show.",
   "tags": [
     "telopi",
     "traces"
@@ -181,7 +181,7 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "No traces yet",
+          "noValue": "No requests yet",
           "decimals": 2
         },
         "overrides": []
@@ -257,7 +257,7 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "No traces yet",
+          "noValue": "No requests yet",
           "decimals": 2
         },
         "overrides": []
@@ -401,7 +401,7 @@
           "color": {
             "mode": "thresholds"
           },
-          "noValue": "No traces yet",
+          "noValue": "No requests yet",
           "decimals": 0
         },
         "overrides": []
@@ -557,7 +557,7 @@
               "type": "auto"
             }
           },
-          "noValue": "No traces from your services yet"
+          "noValue": "No requests yet. Send OpenTelemetry traces to the address on Connect in the Telopi portal. Only requests that a service receives count."
         },
         "overrides": [
           {
@@ -732,7 +732,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No traces from your services yet",
+          "noValue": "No requests yet. Send OpenTelemetry traces to the address on Connect in the Telopi portal. Only requests that a service receives count.",
           "decimals": 2
         },
         "overrides": []
@@ -800,7 +800,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No traces from your services yet",
+          "noValue": "No failed requests in this time range, or no requests yet.",
           "decimals": 2
         },
         "overrides": []
@@ -868,7 +868,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No traces from your services yet",
+          "noValue": "No requests yet. Send OpenTelemetry traces to the address on Connect in the Telopi portal. Only requests that a service receives count.",
           "decimals": 3
         },
         "overrides": []
@@ -960,7 +960,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No traces from your services yet",
+          "noValue": "No requests yet. Send OpenTelemetry traces to the address on Connect in the Telopi portal. Only requests that a service receives count.",
           "decimals": 3
         },
         "overrides": []
@@ -1042,7 +1042,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No traces from your services yet",
+          "noValue": "No requests yet. Send OpenTelemetry traces to the address on Connect in the Telopi portal. Only requests that a service receives count.",
           "decimals": 3
         },
         "overrides": []
@@ -1110,7 +1110,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No traces from your services yet",
+          "noValue": "No failed requests in this time range, or no requests yet.",
           "decimals": 3
         },
         "overrides": []

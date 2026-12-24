@@ -716,7 +716,7 @@
         "x": 20,
         "y": 1
       },
-      "description": "The node the pod runs on. Click it to open the node, or the machine underneath it on the Machines dashboard (that link assumes the machine's instance label is the node name, which is how the Kubernetes monitoring sets it up).",
+      "description": "The node the pod runs on. Click it to open the node, or the machine underneath it on the Machines dashboard; that one stays empty until the node also sends as a machine under the node's name, with the cluster's name as the environment (Connect > Linux in the Telopi portal).",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -760,7 +760,7 @@
               "url": "/d/telopi-kubernetes-nodes?var-environment=${__field.labels.cluster}&var-node=${__field.labels.node}&${__url_time_range}"
             },
             {
-              "title": "Machine ${__field.labels.node}",
+              "title": "Machine ${__field.labels.node}, if it sends as one",
               "url": "/d/telopi-node-exporter?var-environment=${__field.labels.cluster}&var-instance=${__field.labels.node}&${__url_time_range}"
             }
           ]
@@ -807,7 +807,7 @@
         "x": 0,
         "y": 6
       },
-      "description": "Each container of the selected pods: its image, what it is doing now (and why, when it is waiting or stopped), whether it is ready, how often it restarted and why its last run ended, and the CPU (cores) and memory (working set) it uses against its request and limit. Ready is left empty for containers that have stopped (for example a finished job), since they are not meant to be ready. Click a pod to show only it, or a node to open it or its machine (the machine link assumes the instance label is the node name).",
+      "description": "Each container of the selected pods: its image, what it is doing now (and why, when it is waiting or stopped), whether it is ready, how often it restarted and why its last run ended, and the CPU (cores) and memory (working set) it uses against its request and limit. Ready is left empty for containers that have stopped (for example a finished job), since they are not meant to be ready. Click a pod to show only it, or a node to open it or its machine, which stays empty until the node also sends as a machine under the node's name, with the cluster's name as the environment (Connect > Linux in the Telopi portal).",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -1044,7 +1044,7 @@
                     "url": "/d/telopi-kubernetes-nodes?var-environment=${__data.fields.cluster}&var-node=${__value.raw}&${__url_time_range}"
                   },
                   {
-                    "title": "Machine ${__value.raw}",
+                    "title": "Machine ${__value.raw}, if it sends as one",
                     "url": "/d/telopi-node-exporter?var-environment=${__data.fields.cluster}&var-instance=${__value.raw}&${__url_time_range}"
                   }
                 ]
