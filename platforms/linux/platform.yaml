@@ -17,8 +17,10 @@ steps:
       Red Hat, Amazon Linux and Fedora), installs Alloy as the alloy
       service, writes its configuration to /etc/alloy/config.alloy and the
       password to /etc/default/alloy, which only root reads, and starts it.
-      Run it again to change the configuration or the password; a newer
-      Alloy's default files never replace yours.
+      Run it again to change the key, the password or the environment. What
+      you added to these two files, such as MySQL, stays and gets the new key
+      too; only Telopi's own part, the blocks named "machines", is written
+      anew. Before a change, a copy of each file is kept beside it.
     language: bash
     code: |
       $(sh -c 'command -v sudo') bash -s <<'TELOPI'
@@ -27,12 +29,20 @@ steps:
         YOUR_*|'<'*) echo "STOPPED: this code has no ingest key yet. Choose or create one at the top of Connect's page, then copy this step again."; exit 1 ;;
       esac
       [ "$(id -u)" = 0 ] || { echo "STOPPED: this needs root. Sign in as root, then run this step again."; exit 1; }
+      reads="$(cat /etc/sysconfig/alloy /etc/default/alloy 2>/dev/null | sed -n 's/^CONFIG_FILE=//p' | tail -n 1 | tr -d "\"'" || true)"
+      case "$reads" in
+        ''|/etc/alloy|/etc/alloy/|/etc/alloy/config.alloy) ;;
+        *) echo "STOPPED: Alloy on this machine reads $reads, not /etc/alloy/config.alloy, and nothing was changed. Add the code of the Machines integration to that file by hand."; exit 1 ;;
+      esac
       trap 'echo "NOT FINISHED: an error above is the reason. If it says Could not get lock, the machine is updating itself: run this step again in some minutes."' ERR
 
       # The password, from the terminal: it goes in no command.
       read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
       echo
       [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
+
+      had=""
+      [ ! -s /etc/alloy/config.alloy ] || had=yes
 
       # Grafana's package repository, and Alloy from it. bash reads this script
       # from stdin, so nothing may read stdin or prompt: an upgrade keeps your
@@ -65,22 +75,70 @@ steps:
         exit 1
       fi
 
-      # The configuration has no secret; only Alloy reads it.
-      cat > /etc/alloy/config.alloy <<'ALLOY'
+      # What you added to these two files stays. put FILE TEXT writes a file
+      # when its text is new, and first keeps a copy of what was there.
+      copies=""
+      put() {
+        [ "$(cat "$1")" != "$2" ] || return 0
+        if [ -n "$had" ] && [ -s "$1" ]; then
+          copy="$1.before-$(date +%Y%m%d-%H%M%S)"
+          cp -p "$1" "$copy" || return 1
+          copies="$copies $copy"
+        fi
+        printf '%s\n' "$2" > "$1"
+      }
+
+      # Of the configuration, all but Telopi's blocks named "machines" is kept.
+      # Blocks that use the password below get its username and address too.
+      touch /etc/alloy/config.alloy
+      kept=""
+      [ -z "$had" ] || kept="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' '
+        /^[ \t]*prometheus[.](exporter[.]unix|scrape|remote_write) "machines" [{]/ { ours = 1; match($0, /^[ \t]*/); indent = substr($0, 1, RLENGTH) }
+        NR == FNR {
+          if (ours && /^[ \t]*url[ \t]*=/ && match($0, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr($0, RSTART + 1, RLENGTH - 20)
+          if (index($0, indent "}") == 1) ours = 0
+          next
+        }
+        ours { if (index($0, indent "}") == 1) ours = 0; next }
+        /^\/\/ Machines: / { about = 1 }
+        about { if (/^\/\//) next; about = 0 }
+        old && /^[ \t]*url[ \t]*=/ && (at = index($0, "\"" old "/")) { $0 = substr($0, 1, at) address substr($0, at + 1 + length(old)) }
+        waits { if (/^[ \t]*password[ \t]*=.*TELOPI_PASSWORD/) sub(/"[^"]*"/, "\"" user "\"", line); print line; waits = 0 }
+        /^[ \t]*username[ \t]*=/ { line = $0; waits = 1; next }
+        NF || any { any = 1; print }
+        END { if (waits) print line }' /etc/alloy/config.alloy /etc/alloy/config.alloy)"
+      # The package's own sample sends nothing anywhere: it goes.
+      case "$kept" in
+        *url*=*) ;;
+        *"// Sample config for Alloy."*"TODO: components to forward metrics to"*) kept="" ;;
+      esac
+      IFS= read -r -d '' config <<'ALLOY' || true
       ${SNIPPET}
       ALLOY
+      [ -z "$kept" ] || config="$config
+      $kept"
+      put /etc/alloy/config.alloy "$(printf '%s' "$config")"
+      # It has no secret; only Alloy reads it.
       chown alloy:alloy /etc/alloy/config.alloy
       chmod 600 /etc/alloy/config.alloy
 
       # The password: only root reads the file, and systemd hands it to Alloy.
       touch /etc/default/alloy
       chmod 600 /etc/default/alloy
-      cat > /etc/default/alloy <<ENV
-      CONFIG_FILE="/etc/alloy/config.alloy"
-      CUSTOM_ARGS=""
-      RESTART_ON_UPGRADE=true
-      TELOPI_PASSWORD='$TELOPI_PASSWORD'
-      ENV
+      put /etc/default/alloy "$(
+        for setting in 'CONFIG_FILE="/etc/alloy/config.alloy"' 'CUSTOM_ARGS=""' RESTART_ON_UPGRADE=true; do
+          grep -q "^$(printf %s "$setting" | sed 's/=.*//')=" /etc/default/alloy || printf '%s\n' "$setting"
+        done
+        grep -v '^TELOPI_PASSWORD[=]' /etc/default/alloy || true
+        printf "TELOPI_PASSWORD='%s'\n" "$TELOPI_PASSWORD")"
+
+      names="$(printf '%s\n' "$kept" | awk '/^[a-z][a-z0-9_.]* "[^"]*" [{]/ { gsub(/"/, "", $2); if (seen[$2]++ == 0) all = all ", " $2 } END { print substr(all, 3) }')"
+      echo
+      [ -z "$names" ] || echo "What you added to /etc/alloy/config.alloy stays: $names."
+      [ -z "$copies" ] || echo "Your files as they were before are kept here:$copies"
+      if [ -s /etc/alloy/kafka.alloy ] && ! grep -qF '"${USERNAME}"' /etc/alloy/kafka.alloy; then
+        echo 'Kafka has an Alloy of its own, which still uses another key. In /etc/alloy/kafka.alloy, change its username to ${USERNAME}, then run: sudo systemctl restart telopi-kafka'
+      fi
       # The rpm package reads /etc/sysconfig/alloy; this has both read this file too.
       mkdir -p /etc/systemd/system/alloy.service.d
       printf '[Service]\nEnvironmentFile=/etc/default/alloy\n' > /etc/systemd/system/alloy.service.d/telopi.conf
@@ -101,7 +159,7 @@ steps:
       done
       echo
       sleep 5
-      systemctl is-active -q alloy || { echo "NOT FINISHED: Alloy started and stopped again. This shows why: journalctl -u alloy -n 50"; exit 1; }
+      systemctl is-active -q alloy || { echo "NOT FINISHED: Alloy started and stopped again. This shows why: journalctl -u alloy -n 50${copies:+. Your files as they were before:$copies}"; exit 1; }
       case "$answer" in
         401) echo "WRONG KEY: Telopi does not take this username and password (401). The username here is ${USERNAME}: paste the password of that key, or make a new key, and run this step again." ;;
         000) echo "ALLOY RUNS, BUT THIS MACHINE CANNOT REACH TELOPI. Let it open HTTPS connections to ${INGEST_URL}, then run the next step." ;;

@@ -41,17 +41,26 @@ COMMANDS = "sudo id curl apt-get gpg chown systemctl docker kubectl helm sleep"
 TITLES = {"linux": "Install and start Alloy", "docker": "Put the password in .env", "kubernetes": "Put the password in a Secret"}
 
 
-def code(platform, title, user="c-test-a1b2c3"):
+def snippet(name, environment="prod", **more):
+    """An integration's code as a customer fills it in."""
+    text = (ROOT / "integrations" / name / "alloy.alloy").read_text(encoding="utf-8")
+    for key, value in {"USERNAME": "c-test-old", "INGEST_URL": "https://ingest.example/c-test", "ENVIRONMENT": environment, **more}.items():
+        text = text.replace("${" + key + "}", value)
+    return text
+
+
+def code(platform, title, user="c-test-a1b2c3", alloy="// snippet"):
     doc = yaml.safe_load((ROOT / "platforms" / platform / "platform.yaml").read_text(encoding="utf-8"))
     text = next(s["code"] for s in doc["steps"] if s["title"] == title)
-    for name, value in {"SNIPPET": "// snippet", "USERNAME": user, "INGEST_URL": "https://ingest.example/c-test"}.items():
+    for name, value in {"SNIPPET": alloy, "USERNAME": user, "INGEST_URL": "https://ingest.example/c-test", "ENVIRONMENT": "prod"}.items():
         text = text.replace("${" + name + "}", value)
     return text
 
 
 class Steps(unittest.TestCase):
-    def run_step(self, platform, password=KEY, answers="400", user="c-test-a1b2c3", fail="", without=(), folder=True, uid=0, title=None, deny=""):
-        """(what the terminal shows, the commands that ran, the temporary folder)"""
+    def run_step(self, platform, password=KEY, answers="400", user="c-test-a1b2c3", fail="", without=(), folder=True, uid=0, title=None, deny="",
+                 files=None, alloy="// snippet"):
+        """(what the terminal shows, the commands that ran, the temporary folder). files: what the machine has already."""
         here = pathlib.Path(tempfile.mkdtemp(prefix="telopi-steps-test-"))
         self.addCleanup(subprocess.run, ["rm", "-rf", str(here)])
         for d in ("bin", "etc/alloy", "etc/default", "etc/apt/sources.list.d", "work"):
@@ -60,11 +69,13 @@ class Steps(unittest.TestCase):
             if name not in without:
                 (here / "bin" / name).write_text(FAKE)
                 (here / "bin" / name).chmod(0o755)
-        for name in "bash sh cat touch chmod mkdir".split():  # the only real ones
+        for name in "bash sh cat touch chmod mkdir awk cp date grep sed tail tr".split():  # the only real ones
             (here / "bin" / name).symlink_to(subprocess.run(["which", name], capture_output=True, text=True).stdout.strip())
         if folder:
             (here / "work/compose.yaml").write_text("")
-        (here / "step.sh").write_text(code(platform, title or TITLES[platform], user).replace("/etc/", f"{here}/etc/"))
+        for name, text in (files or {}).items():
+            (here / name).write_text(text.replace("/etc/", f"{here}/etc/"))
+        (here / "step.sh").write_text(code(platform, title or TITLES[platform], user, alloy).replace("/etc/", f"{here}/etc/"))
         env = {"PATH": str(here / "bin"), "FAKES": str(here), "ANSWERS": answers, "FAIL": fail, "DENY": deny, "ID": str(uid)}
         pid, fd = pty.fork()
         if pid == 0:
@@ -147,6 +158,124 @@ class Steps(unittest.TestCase):
                 text, _, _ = self.run_step("linux", fail=fail)
                 self.assertIn("NOT FINISHED", text.strip().splitlines()[-1])
                 self.assertNotIn("takes your key", text)
+
+    CONFIG, SETTINGS = "etc/alloy/config.alloy", "etc/default/alloy"
+    OLD_SETTINGS = """CONFIG_FILE="/etc/alloy/config.alloy"
+CUSTOM_ARGS=""
+RESTART_ON_UPGRADE=true
+TELOPI_PASSWORD='the-old-one'
+"""
+
+    def linux_again(self, config, settings=OLD_SETTINGS, **more):
+        """The Linux step on a machine that has these two files; the machine's files afterwards, by name."""
+        files = {self.CONFIG: config, self.SETTINGS: settings, **more.pop("files", {})}
+        text, calls, here = self.run_step("linux", files=files, alloy=(ROOT / "integrations/machines/alloy.alloy").read_text().rstrip("\n"), **more)
+        now = {str(f.relative_to(here)): f for d in ("etc/alloy", "etc/default") for f in (here / d).iterdir()}
+        return text, calls, {name: f.read_text().replace(f"{here}/etc/", "/etc/") for name, f in now.items()}, now
+
+    def test_linux_again_keeps_what_the_customer_added(self):
+        """MySQL, Redis and Nginx, added as their guides say, to the one file that the step has always written."""
+        added = "\n".join((snippet("mysql"), snippet("redis", REDIS_ADDRESS="127.0.0.1:6379"), snippet("nginx", NGINX_LOG="x")))
+        settings = self.OLD_SETTINGS + "MYSQL_DSN='telopi:it@(127.0.0.1:3306)/'\nREDIS_PASSWORD=\"a b$c\"\n"
+        machines = snippet("machines", "old-name")
+        for config in (machines + "\n" + added, added + "\n" + machines, machines + "\n\n\n" + added + "\n\n"):
+            text, _, files, paths = self.linux_again(config, settings)
+            self.assertRegex(text.strip().splitlines()[-1], r"^Done: ")
+            self.assertRegex(text, "(?m)^What you added to .*config.alloy stays: mysql, redis, nginx[.]$")
+            new = files[self.CONFIG]
+            # Only the key's username changes in it: the password is the new key's.
+            self.assertIn(added.replace("c-test-old", "c-test-a1b2c3").strip(), new)
+            self.assertNotIn("c-test-old", new)
+            self.assertNotIn("old-name", new)
+            self.assertEqual(new.count('"machines" {'), 3)
+            self.assertEqual(new.count("// Machines: "), 1)
+            self.assertEqual(files[self.SETTINGS], settings.replace("TELOPI_PASSWORD='the-old-one'\n", "") + f"TELOPI_PASSWORD='{KEY}'\n")
+            # What was there before is kept beside it, and only root reads the passwords.
+            copies = sorted(n for n in files if ".before-" in n)
+            self.assertEqual([files[n] for n in copies], [config, settings])
+            self.assertFalse([n for n in copies if n.endswith(".alloy")], "Alloy would read a copy in a folder")
+            self.assertEqual({paths[n].stat().st_mode & 0o777 for n in (self.SETTINGS, copies[1])}, {0o600})
+            for name in copies:
+                self.assertIn(name, text)
+            # The same step once more changes nothing, so it leaves no copy.
+            text, _, again, _ = self.linux_again(new, files[self.SETTINGS])
+            self.assertEqual(again, {self.CONFIG: new, self.SETTINGS: files[self.SETTINGS]})
+
+    def test_linux_a_first_time_and_nothing_added(self):
+        text, _, here = self.run_step("linux")
+        self.assertEqual((here / self.CONFIG).read_text(), "// snippet\n")
+        self.assertEqual((here / self.SETTINGS).read_text().replace(f"{here}/etc/", "/etc/"), self.OLD_SETTINGS.replace("the-old-one", KEY))
+        self.assertNotRegex(text, "What you added|before")
+        text, _, files, _ = self.linux_again(snippet("machines"))
+        self.assertNotIn("What you added", text)
+        self.assertEqual(files[self.CONFIG], snippet("machines", USERNAME="c-test-a1b2c3"))
+        self.assertEqual(files[self.SETTINGS], self.OLD_SETTINGS.replace("the-old-one", KEY))
+        self.assertEqual(len(files), 4)
+
+    def test_linux_the_packages_sample_goes_but_another_configuration_stays(self):
+        sample = """// Sample config for Alloy.
+//
+// For a full configuration reference, see https://grafana.com/docs/alloy
+logging {
+  level = "warn"
+}
+
+prometheus.exporter.unix "default" {
+  include_exporter_metrics = true
+  disable_collectors       = ["mdadm"]
+}
+
+prometheus.scrape "default" {
+  targets = array.concat(
+    prometheus.exporter.unix.default.targets,
+    [{
+      // Self-collect metrics
+      job         = "alloy",
+      __address__ = "127.0.0.1:12345",
+    }],
+  )
+
+  forward_to = [
+  // TODO: components to forward metrics to (like prometheus.remote_write or
+  // prometheus.relabel).
+  ]
+}
+"""
+        self.assertEqual(self.linux_again(sample)[2][self.CONFIG], snippet("machines", USERNAME="c-test-a1b2c3"))
+        for own in (sample + "\n" + snippet("mysql"), 'prometheus.remote_write "ours" {\n  endpoint {\n    url = "https://else.example/push"\n    basic_auth {\n'
+                    '      username = "me"\n      password = sys.env("OURS")\n    }\n  }\n}\n'):
+            self.assertIn(own.replace("c-test-old", "c-test-a1b2c3").strip(), self.linux_again(own)[2][self.CONFIG])
+
+    def test_linux_another_telopi_address(self):
+        moved = snippet("mysql", INGEST_URL="https://ingest.example/c-before")
+        new = self.linux_again(snippet("machines", INGEST_URL="https://ingest.example/c-before") + "\n" + moved)[2][self.CONFIG]
+        self.assertNotIn("c-before", new)
+        self.assertEqual(new.count('url = "https://ingest.example/c-test/mimir/api/v1/push"'), 2)
+
+    def test_linux_keeps_other_settings(self):
+        mine = 'CONFIG_FILE=/etc/alloy/\nCUSTOM_ARGS="--stability.level=experimental"\nRESTART_ON_UPGRADE=false\n'
+        self.assertEqual(self.linux_again(snippet("machines"), mine)[2][self.SETTINGS], mine + f"TELOPI_PASSWORD='{KEY}'\n")
+
+    def test_linux_an_alloy_that_reads_another_file_is_left_alone(self):
+        text, calls, files, _ = self.linux_again("// mine\n", 'CONFIG_FILE="/etc/other.alloy"\n')
+        self.assertRegex(text.strip().splitlines()[-1], "^STOPPED: .*other.alloy")
+        self.assertEqual(files, {self.CONFIG: "// mine\n", self.SETTINGS: 'CONFIG_FILE="/etc/other.alloy"\n'})
+        self.assertNotRegex(calls, "apt-get|systemctl")
+
+    def test_linux_names_the_copies_when_alloy_does_not_start(self):
+        text, _, files, _ = self.linux_again(snippet("machines") + "\n" + snippet("mysql"), fail="systemctl:is-active")
+        last = text.strip().splitlines()[-1]
+        self.assertTrue(last.startswith("NOT FINISHED"), last)
+        for name in files:
+            if ".before-" in name:
+                self.assertIn(name, last)
+
+    def test_linux_says_that_kafkas_own_alloy_needs_the_new_key(self):
+        for user, says in (("c-test-old", True), ("c-test-a1b2c3", False)):
+            kafka = snippet("kafka", USERNAME=user)
+            text, _, files, _ = self.linux_again(snippet("machines"), files={"etc/alloy/kafka.alloy": kafka})
+            self.assertEqual("systemctl restart telopi-kafka" in text, says)
+            self.assertEqual(files["etc/alloy/kafka.alloy"], kafka)
 
     def test_docker_names_what_is_missing(self):
         for more, says in (({"folder": False}, "not the folder telopi-alloy"), ({"fail": "docker:compose"}, "no docker compose"),

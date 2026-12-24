@@ -58,6 +58,29 @@ IMAGES = {
                  # Ubuntu hosts' AppArmor stops sudo from reading a password file nobody may read (mode 0000).
                  + "RUN chmod 400 /etc/shadow\n",
 }
+# What a customer may add on Linux: another integration, with the key they had before.
+ADDED = """
+prometheus.exporter.self "added" { }
+
+prometheus.scrape "added" {
+  targets         = prometheus.exporter.self.added.targets
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.added.receiver]
+}
+
+prometheus.remote_write "added" {
+  external_labels = { cluster = sys.env("ADDED_NAME") }
+
+  endpoint {
+    url = "INGEST/mimir/api/v1/push"
+
+    basic_auth {
+      username = "c-test-before"
+      password = sys.env("TELOPI_PASSWORD")
+    }
+  }
+}
+"""
 # What the check step says at its end.
 NOTHING, ARRIVED = "NOTHING HAS REACHED TELOPI", r"^Telopi has received your data: [1-9]"
 FAILS = "SENDING TO TELOPI FAILS just now"
@@ -313,9 +336,17 @@ def main():
         platform.leaks()
 
         print("Round 3: every step again, another environment's name", flush=True)
+        if platform.id == "linux":  # A customer adds code and a setting, as the guides say, with the key they had then.
+            run("docker", "exec", "-i", MACHINE, "bash", "-c", "cat >> /etc/alloy/config.alloy; echo ADDED_NAME=added >> /etc/default/alloy",
+                input=ADDED.replace("INGEST", platform.ingest))
         platform.round(SECOND, PASSWORD, check=False)
         if missing := arrived(platform.metrics, SECOND):
             problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
+        if platform.id == "linux":
+            if missing := arrived(["alloy_build_info"], "added"):
+                problem("what the customer added to Alloy's two files does not arrive after the step ran again")
+            if "stays: added." not in platform.said or "kept here: /etc/alloy/config.alloy.before-" not in platform.said:
+                problem("the step does not say that what the customer added stays, and where the files from before are")
 
         print("Round 3a: the check alone, while Telopi refuses what it took before", flush=True)
         Receiver.refuse = 401
