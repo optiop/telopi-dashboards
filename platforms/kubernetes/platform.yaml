@@ -186,7 +186,7 @@ steps:
             }'
         { echo "$before"; echo NOW; kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3'; } |
         awk '
-          /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; logs0 = logs; lost0 = lost; again0 = again; open0 = (begun > ended_logs && again < 10 * (begun - ended_logs)); why = ""; begun = ended_logs = again = seen = total = sent = failed = pending = ended = nodes = logs = lost = 0 }
+          /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; logs0 = logs; lost0 = lost; again0 = again; open0 = (begun > ended_logs && again < 10 * (begun - ended_logs)); why = ""; begun = ended_logs = again = seen = total = sent = failed = pending = ended = nodes = workloads = logs = lost = 0 }
           /^process_start_time_seconds / { start = $2 }
           /^prometheus_remote_storage_samples_total[{].*remote_write[.]kubernetes"/ { seen = 1; total += $NF; sent += $NF }
           /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kubernetes"/ { sent -= $NF }
@@ -194,6 +194,7 @@ steps:
           /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kubernetes"/ { pending += $NF }
           /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kubernetes"/ { ended += $NF }
           /^alloy_prometheus_relabel_metrics_written[{].*relabel[.]kubernetes_cadvisor"/ { nodes += $NF }
+          /^alloy_prometheus_relabel_metrics_written[{].*relabel[.]kubernetes_state"/ { workloads += $NF }
           /^loki_write_sent_entries_total[{]/ { logs += $NF }
           /^loki_write_dropped_entries_total[{]/ { lost += $NF }
           /^loki_write_request_size_bytes_count[{]/ { begun += $NF }
@@ -213,10 +214,11 @@ steps:
             stuck = (ended == ended0 || sent - sent0 <= failed - failed0)
             if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
             if (seen == 0 || seen0 == 0) print "COULD NOT CHECK: Alloy did not answer. Run this step again. The same again? Look at See it arrive, on Connect in the portal."
-            else if (logs <= 0 && (sent <= 0 || nodes <= 0)) print "NOTHING HAS REACHED TELOPI. An error above is the reason. No error? Then Alloy cannot read your cluster: check that the pods in kube-system run, then run every step again."
+            else if (logs <= 0 && (sent <= 0 || nodes + workloads <= 0)) print "NOTHING HAS REACHED TELOPI. An error above is the reason. No error? Then Alloy cannot read your cluster: check that the pods in kube-system run, then run every step again."
             else if (sent <= 0) print "ONLY PART HAS REACHED TELOPI: logs, but no metrics. An error above is the reason. No error? Run every step again."
             else if (stuck) printf "SENDING TO TELOPI FAILS just now. An error above is the reason. No error? Run this step again. Telopi has %d metric values from before.\n", sent
             else if (nodes <= 0) print "ONLY PART HAS REACHED TELOPI: no container metrics. Run the step Install Alloy again, then this one."
+            else if (workloads <= 0) print "ONLY PART HAS REACHED TELOPI: nothing about your pods and workloads. Run the step Install kube-state-metrics again, then this one."
             else if (logs <= 0 && logsfail) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Sending them fails just now. " why
             else if (logs <= 0 && again + lost > 0) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Sending them failed before. " why
             else if (logs <= 0) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Fine if your pods wrote none in the last hour; if they did, see the errors above."
