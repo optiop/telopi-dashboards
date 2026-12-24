@@ -8,6 +8,7 @@ Alloy. scripts/run_platform.py runs the same steps for real.
 
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -46,9 +47,24 @@ def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0,
     return "\n".join(out) + "\n"
 
 
+def last_code(platform):
+    return yaml.safe_load((ROOT / "platforms" / platform / "platform.yaml").read_text(encoding="utf-8"))["steps"][-1]["code"]
+
+
+def kafka_checks():
+    """{part of the Kafka guide: its last code block, the check}"""
+    text = (ROOT / "integrations" / "kafka" / "README.md").read_text(encoding="utf-8")
+    parts = {name: text.split(f"### {name}\n", 1)[1].split("\n### ", 1)[0]
+             for name in ("On a Linux machine", "With Docker Compose", "In Kubernetes")}
+    return {name: re.findall(r"^```bash\n(.*?)^```$", part, re.M | re.S)[-1] for name, part in parts.items()}
+
+
 def last_step(platform, log, page):
     """What the platform's last step prints."""
-    step = yaml.safe_load((ROOT / "platforms" / platform / "platform.yaml").read_text(encoding="utf-8"))["steps"][-1]
+    return output(last_code(platform), log, page)
+
+
+def output(code, log, page):
     with tempfile.TemporaryDirectory() as d:
         folder = pathlib.Path(d)
         (folder / "log").write_text(log + "\n" if log else "")
@@ -57,7 +73,7 @@ def last_step(platform, log, page):
             (folder / name).write_text(FAKE)
             (folder / name).chmod(0o755)
         env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "FAKES": d}
-        return subprocess.run(["bash", "-c", step["code"]], env=env, capture_output=True, text=True, timeout=30).stdout
+        return subprocess.run(["bash", "-c", code], env=env, capture_output=True, text=True, timeout=30).stdout
 
 
 class LastStep(unittest.TestCase):
@@ -106,8 +122,9 @@ class LastStep(unittest.TestCase):
     def test_the_code_can_be_pasted(self):
         """zsh runs a pasted comment as a command, and an old bash takes ! for its history."""
         for platform in self.PLATFORMS:
-            code = yaml.safe_load((ROOT / "platforms" / platform / "platform.yaml").read_text(encoding="utf-8"))["steps"][-1]["code"]
-            self.assertNotRegex(code, r"(?m)^\s*#|!", platform)
+            self.assertNotRegex(last_code(platform), r"(?m)^\s*#|!", platform)
+        for name, code in kafka_checks().items():
+            self.assertNotRegex(code, r"(?m)^\s*#|!", name)
 
     def test_a_blocked_network_that_opened_again(self):
         self.each(ARRIVED, ": 2000 metric values", total=6000, retried=4000, nodes=900, logs=5)
@@ -124,6 +141,23 @@ class LastStep(unittest.TestCase):
         for counts, part in (({"nodes": 0, "logs": 9}, "no container metrics"), ({"nodes": 900, "logs": 0}, "metrics, but no logs"),
                              ({"failed": 5000, "nodes": 900, "logs": 500}, "logs, but no metrics")):
             self.says(last_step("kubernetes", "", numbers("kubernetes", total=5000, **counts)), PART, part)
+
+
+class KafkaGuide(unittest.TestCase):
+    """The check of the second Alloy, which reads only Kafka."""
+
+    def test_its_last_line(self):
+        nothing, unknown, arrived = "NOTHING ABOUT KAFKA", "COULD NOT CHECK", "Telopi has received your Kafka data: 300 metric"
+        cases = {"arrived": ("", {"total": 300}, arrived), "the next batch waits": ("", {"total": 300, "pending": 300}, arrived),
+                 "wrong password": (REFUSED, {"total": 300, "failed": 300}, nothing),
+                 "blocked": (BLOCKED, {"total": 900, "retried": 600, "pending": 600, "ended": False}, nothing),
+                 "nothing to send": ("", {"ended": False}, nothing), "another Alloy answers": ("", None, unknown)}
+        for part, code in kafka_checks().items():
+            for case, (log, counts, line) in cases.items():
+                with self.subTest(f"{part}: {case}"):
+                    page = numbers("machines", total=9) if counts is None else numbers("kafka", **counts)
+                    text = output(code, log, page)
+                    self.assertEqual([x for x in (nothing, unknown, arrived) if x in text], [line], text)
 
 
 if __name__ == "__main__":

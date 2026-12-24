@@ -9,7 +9,8 @@ this checks that the rest still arrives. It takes the commands from integrations
      reason, and the platform's metrics must still arrive;
   2. Kafka's code in one Alloy with other code, as the guide forbids: Alloy must not start.
      If it does one day, the second Alloy is not needed any more;
-  3. the guide's again with Kafka's address: the check must say all is well, and Kafka's metrics arrive.
+  3. the guide's again with Kafka's address: the check must say all is well, and Kafka's metrics arrive;
+  4. Kafka's address, and one for Telopi that nothing answers: the check must say that nothing arrived.
 Needs what run_platform.py needs, and starts a throwaway Kafka in Docker.
 """
 import http.server
@@ -25,6 +26,10 @@ import run_platform as rp
 KAFKA, IMAGE = "telopi-kafka-check", "apache/kafka-native:4.1.1"
 ALLOY = "grafana/alloy:v1.23.0"
 SECTIONS = {"linux": "On a Linux machine", "docker": "With Docker Compose", "kubernetes": "In Kubernetes"}
+
+
+# What the check says at its end.
+NOTHING, ARRIVED = "NOTHING ABOUT KAFKA HAS REACHED TELOPI", r"^Telopi has received your Kafka data: [1-9]"
 
 
 def blocks(platform):
@@ -137,11 +142,19 @@ def main():
         print("Round 3: the guide again, with Kafka's address", flush=True)
         start_kafka(rp.address())
         text = guide(platform, f"{rp.address()}:9092")
-        if "Alloy reads Kafka and logs no error." not in text:
-            rp.problem("the check does not say that Alloy reads Kafka")
+        if "Alloy reads Kafka and logs no error." not in text or not re.search(ARRIVED, text, re.M):
+            rp.problem("the check does not say that Alloy reads Kafka, and that its data arrived")
         if missing := rp.arrived(["kafka_brokers", *platform.metrics], rp.FIRST):
             rp.problem(f"did not arrive with Kafka running: {', '.join(missing)}")
+
+        print("Round 4: Kafka is there, Telopi is not", flush=True)
+        platform.ingest = f"http://{rp.address()}:1/c-test"
+        text = guide(platform, f"{rp.address()}:9092")
+        if "Failed to send batch" not in text or NOTHING not in text:
+            rp.problem("the check does not say that nothing about Kafka reached Telopi")
     finally:
+        if rp.problems or sys.exc_info()[0]:
+            platform.explain()
         platform.stop()
         rp.run("docker", "rm", "-f", rp.PROMETHEUS, KAFKA, f"{KAFKA}-one", check=False)
     print(f"kafka on {sys.argv[1]}: {len(rp.problems)} problems, {len(rp.received)} requests received")

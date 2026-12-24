@@ -114,8 +114,21 @@ sudo systemctl restart telopi-kafka
 
 ```bash
 echo "Checking in two minutes."
-sudo true && sleep 120 && if curl -fs http://127.0.0.1:12346/-/ready >/dev/null; then
+sudo true && sleep 120 && if curl -fs --noproxy '*' http://127.0.0.1:12346/-/ready >/dev/null; then
   sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+  curl -s --noproxy '*' http://127.0.0.1:12346/metrics |
+  awk '
+    /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; sent += $NF }
+    /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
+    /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
+    /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kafka"/ { pending += $NF }
+    /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kafka"/ { ended += $NF }
+    END {
+      if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
+      if (seen == 0) print "COULD NOT CHECK whether it reaches Telopi. Look at the Kafka dashboard in your Grafana."
+      else if (sent <= 0) print "NOTHING ABOUT KAFKA HAS REACHED TELOPI. An error above is the reason. No error? Start the second Alloy again, then check again."
+      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started.\n", sent
+    }'
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
   sudo journalctl -u telopi-kafka --since "2 minutes ago" --no-pager | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
@@ -152,8 +165,21 @@ docker compose up -d --force-recreate alloy-kafka
 
 ```bash
 echo "Checking in two minutes."
-docker compose ps alloy-kafka && sleep 120 && if curl -fs http://127.0.0.1:12398/-/ready >/dev/null; then
+docker compose ps alloy-kafka && sleep 120 && if curl -fs --noproxy '*' http://127.0.0.1:12398/-/ready >/dev/null; then
   docker compose logs --since 2m alloy-kafka | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+  curl -s --noproxy '*' http://127.0.0.1:12398/metrics |
+  awk '
+    /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; sent += $NF }
+    /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
+    /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
+    /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kafka"/ { pending += $NF }
+    /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kafka"/ { ended += $NF }
+    END {
+      if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
+      if (seen == 0) print "COULD NOT CHECK whether it reaches Telopi. Look at the Kafka dashboard in your Grafana."
+      else if (sent <= 0) print "NOTHING ABOUT KAFKA HAS REACHED TELOPI. An error above is the reason. No error? Start the second Alloy again, then check again."
+      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started.\n", sent
+    }'
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
   docker compose logs --since 5m alloy-kafka | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
@@ -190,12 +216,38 @@ kubectl --namespace telopi rollout restart deployment/alloy-kafka
 if kubectl --namespace telopi rollout status deployment/alloy-kafka --timeout=2m; then
   sleep 90
   kubectl --namespace telopi logs deployment/alloy-kafka -c alloy --since=2m | grep -E "level=error|HTTP status 40[13]|Failed to send batch" || echo "Alloy reads Kafka and logs no error."
+  kubectl --namespace telopi exec deployment/alloy-kafka -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' |
+  awk '
+    /^prometheus_remote_storage_samples_total[{].*remote_write[.]kafka"/ { seen = 1; sent += $NF }
+    /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kafka"/ { sent -= $NF }
+    /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kafka"/ { sent -= $NF; failed += $NF }
+    /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kafka"/ { pending += $NF }
+    /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kafka"/ { ended += $NF }
+    END {
+      if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
+      if (seen == 0) print "COULD NOT CHECK whether it reaches Telopi. Look at the Kafka dashboard in your Grafana."
+      else if (sent <= 0) print "NOTHING ABOUT KAFKA HAS REACHED TELOPI. An error above is the reason. No error? Start the second Alloy again, then check again."
+      else printf "Telopi has received your Kafka data: %d metric values since this Alloy started.\n", sent
+    }'
 else
   echo "Alloy cannot read Kafka. Everything else is still sent. The reason:"
   newest="$(kubectl --namespace telopi get pods --selector app.kubernetes.io/instance=alloy-kafka --sort-by=.metadata.creationTimestamp --output name | tail -n 1)"
   kubectl --namespace telopi logs "$newest" -c alloy | grep -o "Error: .*" | grep -v "initial load" | tail -n 1 | grep . || echo "no answer yet"
 fi
 ```
+
+### What the last line means
+
+The check asks the second Alloy how much Telopi has taken from it.
+
+- **Telopi has received your Kafka data:** all is well. The cluster shows on
+  the dashboard within a few minutes.
+- **NOTHING ABOUT KAFKA HAS REACHED TELOPI:** Alloy reads Kafka, but nothing
+  arrives. `401` in a line above means a wrong username or password: run the
+  steps of **Connect** again, then start the second Alloy again. `Failed to
+  send batch` with no HTTP status means a firewall blocks HTTPS to Telopi.
+- **Alloy cannot read Kafka:** the line after it gives the reason. The table
+  says what to do.
 
 ### What the reason means
 
