@@ -50,6 +50,9 @@ size, InnoDB rows and network traffic.
 - Its connection string in the environment variable `MYSQL_DSN` of the
   Alloy service, such as `telopi:choose-one@(127.0.0.1:3306)/`. For systemd,
   set it in `/etc/default/alloy`.
+  Set it before you restart Alloy: without it, or if it cannot be read,
+  Alloy does not start and sends nothing at all. A server that is down
+  does no such harm.
 - An ingest key from the Ingest keys page of the Telopi portal. Its username
   is in the snippet; set its password in the environment variable
   `TELOPI_PASSWORD` of the Alloy service.

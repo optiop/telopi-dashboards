@@ -327,7 +327,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "No kubelet volume data has arrived yet"
+          "noValue": "None reported"
         },
         "overrides": []
       },
@@ -404,7 +404,7 @@
             "mode": "thresholds"
           },
           "decimals": 1,
-          "noValue": "No kubelet volume data has arrived yet"
+          "noValue": "None reported"
         },
         "overrides": []
       },
@@ -582,9 +582,21 @@
               "type": "auto"
             }
           },
-          "noValue": "No claims, or no kube-state-metrics data has arrived yet."
+          "noValue": "No persistent volume claims, or no data yet. To send it, open Connect > Kubernetes in the Telopi portal."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -896,7 +908,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No kubelet volume data has arrived yet",
+          "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here.",
           "max": 1,
           "min": 0,
           "thresholds": {
@@ -984,7 +996,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No kubelet volume data has arrived yet",
+          "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here.",
           "max": 1,
           "min": 0,
           "thresholds": {
@@ -1071,7 +1083,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No kubelet volume data has arrived yet",
+          "noValue": "No volume reports its use. A cluster without persistent volumes shows nothing here.",
           "thresholds": {
             "mode": "absolute",
             "steps": [

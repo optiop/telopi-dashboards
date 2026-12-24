@@ -481,7 +481,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "#4e80ee"
-          }
+          },
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
         },
         "overrides": []
       },
@@ -537,7 +538,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "red"
-          }
+          },
+          "noValue": "No errors in this time range, or no data yet."
         },
         "overrides": []
       },
@@ -1037,7 +1039,8 @@
             "gradientMode": "opacity",
             "pointSize": 4,
             "lineInterpolation": "smooth"
-          }
+          },
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
         },
         "overrides": []
       },
@@ -1107,9 +1110,22 @@
         "defaults": {
           "custom": {
             "filterable": false
-          }
+          },
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1200,9 +1216,22 @@
         "defaults": {
           "custom": {
             "filterable": false
-          }
+          },
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1281,9 +1310,22 @@
         "defaults": {
           "custom": {
             "filterable": false
-          }
+          },
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1363,6 +1405,11 @@
           ],
           "fields": ""
         }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
+        }
       }
     },
     {
@@ -1422,6 +1469,11 @@
           ],
           "fields": ""
         }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
+        }
       }
     },
     {
@@ -1480,6 +1532,11 @@
             "lastNotNull"
           ],
           "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data yet? Add your site on the Telopi portal's Website page."
         }
       }
     },
@@ -1556,6 +1613,18 @@
           }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1749,9 +1818,22 @@
             "defaults": {
               "custom": {
                 "filterable": false
-              }
+              },
+              "noValue": "No errors in this time range, or no data yet."
             },
             "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/.*/"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  }
+                ]
+              },
               {
                 "matcher": {
                   "id": "byName",

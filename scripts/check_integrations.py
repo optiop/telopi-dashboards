@@ -40,6 +40,9 @@ COMPONENT = re.compile(r'^\s*([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+)\s+"([^"]*
 # deploy source may look over a week, since deploys are rare.
 WINDOWS = {"deploys": ["[1h]", "[7d]"]}
 ALERTS = re.compile(r"alerts/([a-z][a-z0-9_]*)/(mimir|loki)\.yaml")
+# Dashboards no integration lists: what Connect sets up never sends their data, so
+# customers do not get them. Telopi's own clusters send it.
+UNLISTED = {"telopi-kubernetes-control-plane"}
 # What a README says, as these headings; Alerts only where the integration has a set.
 README_HEADINGS = ["## What it collects", "## What you need", "## Source and licence"]
 VISIBLE_KEYS = {"id", "name", "category", "description", "signals", "check", "install",
@@ -185,6 +188,8 @@ def manifest_problems(rel, doc, folder, files, dashboards, root=ROOT):
                 if d["uid"] not in dashboards:
                     out.append(f"{rel}: there is no dashboard with uid {d['uid']}")
                     continue
+                if d["uid"] in UNLISTED:
+                    out.append(f"{rel}: dashboard {d['uid']} is not for customers (UNLISTED)")
                 where, title = dashboards[d["uid"]]
                 folders.add(where)
                 if d["title"] != title:
@@ -192,7 +197,8 @@ def manifest_problems(rel, doc, folder, files, dashboards, root=ROOT):
             if len(folders) > 1:
                 out.append(f"{rel}: its dashboards are one set, one folder; these are in {', '.join(sorted(folders))}")
             for where in folders:
-                missing = sorted(u for u, (f, _) in dashboards.items() if f == where and u not in {d["uid"] for d in listed})
+                missing = sorted(u for u, (f, _) in dashboards.items()
+                                 if f == where and u not in UNLISTED and u not in {d["uid"] for d in listed})
                 out += [f"{rel}: lists every dashboard of {where}/, and not {u}" for u in missing]
 
     if "README.md" not in files:
@@ -319,7 +325,7 @@ def state_problems(root):
 
 
 # Platforms (Telopi's ADR-0065): where the agent runs, each a tile of the portal's Connect page.
-STATUSES = {"ready", "beta", "soon"}
+STATUSES = {"ready", "beta", "soon", "hidden"}
 LANGUAGES = {"bash", "yaml", "shell", "text", "alloy"}
 PLATFORM_KEYS = {"id", "name", "description", "status", "guide", "collects", "steps"}
 STEP_KEYS = {"title", "text", "language", "code"}
@@ -469,7 +475,7 @@ def platform_problems(rel, doc, folder, snippets, root=ROOT):
         out.append(f"{rel}: description is one line of at most 160 characters")
     status = doc.get("status")
     if not isinstance(status, str) or status not in STATUSES:
-        out.append(f"{rel}: status is ready, beta or soon")
+        out.append(f"{rel}: status is ready, beta, soon or hidden")
     if "guide" in doc:
         out += guide_problems(rel, doc["guide"], root)
 
@@ -535,9 +541,8 @@ def check_platforms(root):
     folders = sorted(p.name for p in base.iterdir() if p.is_dir())
     out = [f"platforms/index.yaml: lists {i} twice" for i in sorted({i for i in index if index.count(i) > 1})]
     out += [f"platforms/index.yaml: lists {i}, which has no folder" for i in index if i not in folders]
-    out += [f"platforms/{f}/: is not in platforms/index.yaml" for f in folders if f not in index]
     snippets = collected_snippets(root)
-    for ident in [i for i in dict.fromkeys(index) if i in folders]:
+    for ident in [i for i in dict.fromkeys([*index, *folders]) if i in folders]:
         rel = f"platforms/{ident}/platform.yaml"
         path = base / ident / "platform.yaml"
         if not path.is_file():
@@ -548,6 +553,12 @@ def check_platforms(root):
         except yaml.YAMLError as e:
             out.append(f"{rel}: not YAML: {e}")
             continue
+        # A hidden platform is one no customer is offered: its steps are kept, and checked, for later.
+        hidden = isinstance(doc, dict) and doc.get("status") == "hidden"
+        if hidden and ident in index:
+            out.append(f"platforms/index.yaml: lists {ident}, which is hidden")
+        if not hidden and ident not in index:
+            out.append(f"platforms/{ident}/: is not in platforms/index.yaml")
         out += platform_problems(rel, doc, ident, snippets, root)
     return out, len(index)
 

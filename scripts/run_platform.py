@@ -8,10 +8,11 @@ folder; kubernetes: on the current kubectl context, which must be a kind cluster
 two labels .github/workflows/platforms.yml gives them. Needs Docker and
 PyYAML. Each step runs in bash with a terminal, where the password is typed when it asks.
 
-Four rounds, since customers mistype, change their minds and sit behind firewalls:
+These rounds, since customers mistype, change their minds and sit behind firewalls:
   1. a wrong password: the check step must show the 401;
   2. every step again with the right one: the check must show no error, and the data must arrive;
   3. every step again with another environment's name: the data must arrive under that name;
+     then this receiver refuses everything: the check alone must say that sending fails now;
   4. every step again with an address nothing answers: the check must say that sending fails.
 The password must never show in the terminal, and must be in no file or command it does not belong in.
 """
@@ -25,6 +26,7 @@ import re
 import secrets
 import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -56,6 +58,9 @@ IMAGES = {
                  # Ubuntu hosts' AppArmor stops sudo from reading a password file nobody may read (mode 0000).
                  + "RUN chmod 400 /etc/shadow\n",
 }
+# What the check step says at its end.
+NOTHING, ARRIVED = "NOTHING HAS REACHED TELOPI", r"^Telopi has received your data: [1-9]"
+FAILS = "SENDING TO TELOPI FAILS just now"
 problems, received = [], []
 
 
@@ -71,12 +76,19 @@ def run(*cmd, check=True, **kw):
 class Receiver(http.server.BaseHTTPRequestHandler):
     """The ingest address: 401 for a wrong key; metrics go to Prometheus, logs are only counted."""
     protocol_version = "HTTP/1.1"
+    refuse = None  # a status to give to everything, as when Telopi stops taking data
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         want = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-        if self.headers.get("Authorization") != want:
+        if Receiver.refuse:
+            code = Receiver.refuse
+        elif self.headers.get("Authorization") != want:
             code = 401
+        elif not body:  # a step asks whether the key is taken, with an empty request
+            self.send_response(400)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         elif self.path == "/c-test/mimir/api/v1/push":
             keep = {k: v for k, v in self.headers.items() if k.lower().startswith(("content-", "x-prometheus"))
                     and k.lower() != "content-length"}
@@ -165,18 +177,17 @@ class Platform:
             code = code.replace("${" + name + "}", value)
         return code
 
-    def round(self, environment, password, check=True):
+    def round(self, environment, password, check=True, only_check=False):
         """Every step in order, in one terminal's folder; the output of the last, the check."""
-        cwd, text = self.dir, ""
+        cwd, text, self.said = self.dir, "", ""
         for i, step in enumerate(self.steps, 1):
             last = i == len(self.steps)
             if last and not check:
                 break
+            if only_check and not last:
+                continue
             print(f"  step {i}: {step['title']}", flush=True)
             code = self.fill(step["code"], environment)
-            if step["language"] == "yaml":  # "Save this as compose.yaml in the same folder."
-                (cwd / "compose.yaml").write_text(code, encoding="utf-8")
-                continue
             # The next step starts in the folder this one ended in, as in the customer's terminal.
             script = self.dir / "step.sh"
             where = f"\ncode=$?\npwd > '{self.dir}/pwd'\nexit $code\n" if self.id == "docker" else ""
@@ -187,8 +198,11 @@ class Platform:
             else:
                 rc, text = terminal(["bash", str(script)], password, cwd=str(self.cwd(cwd)))
                 cwd = self.cwd(cwd)
+            self.said += text
             if rc != 0:
                 problem(f"step {i} ({step['title']}) ended with {rc}")
+            if stopped := re.search(r"^(STOPPED|NOT FINISHED).*", text, re.M):
+                problem(f"step {i} ({step['title']}) says: {stopped[0]}")
         return text
 
     def cwd(self, default):
@@ -232,6 +246,24 @@ class Platform:
                 if PASSWORD in run("kubectl", "-n", "telopi", "get", kind, "-o", "yaml").stdout:
                     problem(f"the password is in a {kind}")
 
+    def explain(self, name="alloy"):
+        """After a failure: what the Alloy of that name logs, and whether the test cluster itself is broken."""
+        folder = str(self.cwd(self.dir))
+        commands = {
+            "linux": [["docker", "exec", MACHINE, "systemctl", "status", name, "--no-pager", "-n", "0"],
+                      ["docker", "exec", MACHINE, "journalctl", "-u", name, "--no-pager", "-n", "40"]],
+            "docker": [["docker", "compose", "ps", "-a"], ["docker", "compose", "logs", "--no-color", "--tail", "40", name]],
+            "kubernetes": [["kubectl", "--request-timeout=20s", *c] for c in (
+                ["get", "pods", "-A", "-o", "wide"], ["get", "events", "-A", "--field-selector", "type=Warning"],
+                ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix"],
+                ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix", "--previous"],
+                ["-n", "telopi", "logs", f"deployment/{name}", "-c", "alloy", "--tail", "40"])]}[self.id]
+        for cmd in commands:
+            print(f"== {' '.join(cmd)}", flush=True)
+            r = run(*cmd, check=False, cwd=folder)
+            text = (r.stdout + r.stderr).replace(PASSWORD, "********").replace(WRONG, "********")
+            print("\n".join("    " + line[:300] for line in text.splitlines()[-60:]), flush=True)
+
     def stop(self):
         if self.id == "linux":
             run("docker", "rm", "-f", MACHINE, check=False)
@@ -240,9 +272,11 @@ class Platform:
 
 
 def address():
-    """This machine's address as a container reaches it."""
-    if sys.platform == "darwin":  # Docker Desktop
-        return "host.docker.internal"
+    """This machine's address as a container reaches it, and this machine too: some steps ask Telopi from here."""
+    if sys.platform == "darwin":  # Docker Desktop's host.docker.internal is a name only containers know.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # sends nothing: it only picks the network card
+            return s.getsockname()[0]
     return run("hostname", "-I").stdout.split()[0]
 
 
@@ -251,7 +285,7 @@ def main():
         raise SystemExit(__doc__)
     server = http.server.ThreadingHTTPServer(("", 0), Receiver)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    run("docker", "rm", "-f", PROMETHEUS, check=False)
+    run("docker", "rm", "-f", "-v", PROMETHEUS, check=False)
     run("docker", "run", "-d", "--name", PROMETHEUS, "-p", "127.0.0.1:9099:9090", "prom/prometheus:v3.5.0",
         "--config.file=/etc/prometheus/prometheus.yml", "--web.enable-remote-write-receiver")
     platform = Platform(sys.argv[1], f"http://{address()}:{server.server_port}/c-test")
@@ -260,13 +294,17 @@ def main():
 
         print("Round 1: a wrong password", flush=True)
         text = platform.round(FIRST, WRONG)
-        if "HTTP status 401" not in text or "No errors" in text:
-            problem("the check step does not show the 401 of a wrong password")
+        if "WRONG KEY" not in platform.said or "Telopi takes your key" in platform.said:
+            problem("the step that asks for the password does not say that it is wrong")
+        if "HTTP status 401" not in text or NOTHING not in text:
+            problem("the check step does not show the 401 of a wrong password, and that nothing arrived")
 
         print("Round 2: every step again, the right password", flush=True)
         text = platform.round(FIRST, PASSWORD)
-        if not re.search(r"^No errors in the last", text, re.M):
-            problem("the check step shows an error, or no result, with the right password")
+        if "Telopi takes your key" not in platform.said or "WRONG KEY" in platform.said:
+            problem("the step that asks for the password does not say that Telopi takes the key")
+        if not re.search(r"^Alloy's log shows no error\.$", text, re.M) or not re.search(ARRIVED, text, re.M):
+            problem("the check step shows an error, or does not say that the data arrived, with the right password")
         if missing := arrived(platform.metrics, FIRST):
             problem(f"did not arrive with the right password: {', '.join(missing)}")
         logs = [size for path, code, size in received if path.endswith("/loki/api/v1/push") and code == 204]
@@ -279,17 +317,36 @@ def main():
         if missing := arrived(platform.metrics, SECOND):
             problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
 
+        print("Round 3a: the check alone, while Telopi refuses what it took before", flush=True)
+        Receiver.refuse = 401
+        text = platform.round(SECOND, PASSWORD, only_check=True)
+        Receiver.refuse = None
+        if "HTTP status 401" not in text or FAILS not in text or re.search(ARRIVED, text, re.M):
+            problem("the check step does not say that sending fails now, after data arrived")
+
+        if platform.id == "kubernetes":
+            print("Round 3b: the check alone, while Alloy cannot reach the cluster it should read", flush=True)
+            # An address kept for examples: nothing answers there. Alloy then finds nothing to send, and logs no error.
+            blind = ["kubectl", "-n", "telopi", "set", "env", "deployment/alloy", "-c", "alloy"]
+            run(*blind, "KUBERNETES_SERVICE_HOST=192.0.2.1")
+            text = platform.round(SECOND, PASSWORD, only_check=True)
+            if NOTHING not in text or re.search(ARRIVED, text, re.M):
+                problem("the check step does not say that nothing arrived when Alloy has nothing to send")
+            run(*blind, "KUBERNETES_SERVICE_HOST-")
+
         print("Round 4: every step again, an address nothing answers", flush=True)
         platform.ingest = f"http://{address()}:1/c-test"
         text = platform.round(SECOND, PASSWORD)
-        if not re.search("Failed to send batch|error sending batch", text) or "No errors" in text:
-            problem("the check step does not show that Alloy cannot reach the address")
+        if not re.search("Failed to send batch|error sending batch", text) or NOTHING not in text:
+            problem("the check step does not show that Alloy cannot reach the address, and that nothing arrived")
 
         if wrong := sorted({(p, c) for p, c, _ in received if c not in (200, 204, 401)}):
             problem(f"the receiver answered {wrong}")
     finally:
+        if problems or sys.exc_info()[0]:
+            platform.explain()
         platform.stop()
-        run("docker", "rm", "-f", PROMETHEUS, check=False)
+        run("docker", "rm", "-f", "-v", PROMETHEUS, check=False)
     print(f"{sys.argv[1]}: {len(problems)} problems, {len(received)} requests received")
     for p in problems:
         print(f"  - {p}")

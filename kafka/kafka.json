@@ -602,7 +602,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -670,7 +671,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No consumer group, or no data yet. In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -751,7 +753,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No consumer group, or no data yet. In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -819,7 +822,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No consumer group, or no data yet. In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -900,7 +904,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -980,7 +985,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },
@@ -1046,7 +1052,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Kafka."
         },
         "overrides": []
       },

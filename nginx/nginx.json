@@ -538,7 +538,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Nginx."
         },
         "overrides": []
       },
@@ -606,7 +607,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Nginx."
         },
         "overrides": []
       },
@@ -711,7 +713,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Nginx."
         },
         "overrides": []
       },
@@ -789,7 +792,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Integrations > Nginx."
         },
         "overrides": []
       },

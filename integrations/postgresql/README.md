@@ -42,6 +42,9 @@ the longest transaction and the size of each database.
   password goes in a URL, so percent-encode any character other than
   letters, digits and `-._~` (`@` is `%40`, `:` is `%3A`, `/` is `%2F`,
   `%` is `%25`). For systemd, set it in `/etc/default/alloy`.
+  Set it before you restart Alloy: without it, or if it cannot be read,
+  Alloy does not start and sends nothing at all. A server that is down
+  does no such harm.
 - An ingest key from the Ingest keys page of the Telopi portal. Its username
   is in the snippet; set its password in the environment variable
   `TELOPI_PASSWORD` of the Alloy service.

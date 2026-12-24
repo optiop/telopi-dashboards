@@ -36,7 +36,7 @@ adding one, or its tile links to a dashboard that is not there yet.
 | [`website/`](website) | Website: page views, visits, JavaScript errors, Core Web Vitals, the slowest and most visited pages, where visitors come from, browsers and devices, and visitors' countries (only where Telopi turned that on, or the site sends its visitors' time zone), from the browser telemetry their sites send | their sites send browser telemetry |
 | [`uptime/`](uptime) | Uptime: which checked sites are up, their availability and response time | Telopi checks their sites |
 | [`nodes/`](nodes) | Machines: CPU, load, memory, disks and network of each machine, one row per machine and graphs over time | always: every customer's Grafana has it, and it fills once their machines send the Prometheus node exporter's metrics or Alloy's unix exporter's (Alloy's Kubernetes monitoring includes it) |
-| [`kubernetes/`](kubernetes) | Kubernetes: clusters (one row per environment: nodes, pods, restarts, CPU and memory requested and used; problems now, namespaces, nodes, volumes) and Kubernetes: workloads (each Deployment, StatefulSet and DaemonSet with the pods it wants and has, containers that cannot start or ran out of memory, CPU and memory against requests and limits, jobs), Kubernetes: pods (one pod: phase, its containers with state, last stop reason, restarts, requests and limits; CPU, memory, throttling and network over time), Kubernetes: nodes (nodes ready and under pressure, pod slots used, CPU and memory requested against used, each node's pods, the busiest pods, the kubelet), Kubernetes: volumes (each PersistentVolumeClaim: phase, capacity, used, inodes, growth per day and days until full), Kubernetes: control plane (the API server's requests, errors, latency and busiest resources; CoreDNS's requests, response codes, cache and latency) | always: every customer's Grafana has it, and it fills once a cluster sends kube-state-metrics (and, for usage, cAdvisor's and the kubelet's metrics), as Grafana's Kubernetes monitoring chart and Alloy send them |
+| [`kubernetes/`](kubernetes) | Kubernetes: clusters (first what is wrong now: containers that crash, pods that cannot start, out of memory, restarts, each with its reason; then one row per environment with nodes, pods, CPU and memory requested and used; earlier crashes, namespaces, nodes, volumes) and Kubernetes: workloads (each Deployment, StatefulSet and DaemonSet with the pods it wants and has, containers that cannot start or ran out of memory, CPU and memory against requests and limits, jobs), Kubernetes: pods (one pod: phase, its containers with state, last stop reason, restarts, requests and limits; CPU, memory, throttling and network over time), Kubernetes: nodes (nodes ready and under pressure, pod slots used, CPU and memory requested against used, each node's pods, the busiest pods, the kubelet), Kubernetes: volumes (each PersistentVolumeClaim: phase, capacity, used, inodes, growth per day and days until full), Kubernetes: control plane (the API server's requests, errors, latency and busiest resources; CoreDNS's requests, response codes, cache and latency) | always, but for control plane: every customer's Grafana has it, and it fills once a cluster sends kube-state-metrics (and, for usage, cAdvisor's and the kubelet's metrics), as Grafana's Kubernetes monitoring chart and Alloy send them. Control plane is only in Telopi's own Grafanas: what Connect sets up does not send its data |
 | [`traces/`](traces) | Services: each service's requests per second, the share that fail and its duration (p50, p95, p99), with its slowest and most-failing operations, from the span metrics Telopi writes from their traces. A service is its OpenTelemetry `service.name`; its environment is the resource attribute `deployment.environment.name` (`OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<name>`), which the platform writes as the `cluster` label | always, and it fills once a service sends traces |
 | [`postgresql/`](postgresql) | PostgreSQL: servers up, connections against `max_connections`, transactions, rows, cache hit ratio, deadlocks, locks, the longest transaction and each database's size | always, and it fills once Alloy's postgres exporter sends (the PostgreSQL integration) |
 | [`redis/`](redis) | Redis: instances up, clients, memory against `maxmemory`, commands per second, hit ratio, the busiest and slowest commands, evictions and keys | always, and it fills once Alloy's redis exporter sends (the Redis integration) |
@@ -94,6 +94,10 @@ customers have it, so add the folder and the platform's change together.
   0 says so in its query: `sum(<metric> == bool 0)`, not `count(<metric> == 0)`.
   Where only `or vector(0)` will do, AND it with the source's own metric:
   `(… or vector(0)) and on() (count(<metric>) > 0)`.
+- **Empty says why.** A chart or table's *No value* text tells a customer what
+  to do (`No data yet? In the Telopi portal, open Integrations > Redis.`), or
+  that the setup does not send this. Grafana also puts a table's text in each
+  empty cell, so a table has an override of every column with *No value* `-`.
 - **Plain words.** A title says what the number means to someone who does not
   run the system; the technical name goes in the description. A stat's title
   fits a laptop: about 17 characters where it is a sixth of the width.
@@ -299,7 +303,7 @@ with each placeholder at its example.
 
 [`platforms/`](platforms) is what the Telopi portal's **Connect** page shows
 (Telopi's ADR-0065): one tile per place the agent runs (Kubernetes, a Linux
-machine, Docker, a Mac), each opening its own steps to copy. The platform
+machine, Docker), each opening its own steps to copy. The platform
 reads it with the integrations, from `main`, so a tile or a fixed step ships
 with its merge. A platform is a folder `platforms/<id>/` with one file,
 `platform.yaml`, listed in [`platforms/index.yaml`](platforms/index.yaml) in
@@ -309,7 +313,7 @@ the order Connect shows the tiles.
 id: linux                     # the folder's name: lower-case letters, digits and _
 name: Linux, EC2 or bare metal  # what the tile says, at most 40 characters
 description: Any Linux machine or VM.   # one line, at most 160 characters
-status: ready                 # ready, beta (works, less tried; the tile says so) or soon (no steps yet)
+status: ready                 # ready, beta (works, less tried; the tile says so), soon (no steps yet) or hidden (below)
 guide: integrations/machines/README.md  # a file of this repository or an https URL; required for soon
 collects: [machines]          # the integrations whose alloy.alloy the steps embed
 steps:                        # none for soon
@@ -344,6 +348,10 @@ Only a step's `code` is filled, and only with these:
   Secret (`--from-env-file=/dev/stdin`) or a Compose `.env`. So the password
   is in no shell history and no process list, and `${PASSWORD}`, a literal
   or `--from-literal` never appears in a step.
+- **The step that asks for the password says at once whether Telopi takes the
+  key** (Linux, Docker, Kubernetes): it stops on an empty password or a code
+  with no key's username, then sends an empty request to the metrics address.
+  A 401 is asked again for a minute, since a new key needs that long.
 - **A snippet a platform embeds** uses only `${INGEST_URL}`, `${USERNAME}`
   and `${ENVIRONMENT}`: Connect asks for nothing else.
 - **The last step tells whether the data arrived**: its title starts with
@@ -355,18 +363,35 @@ Only a step's `code` is filled, and only with these:
 - **Every step can be run again**, to correct a password or change the
   environment or the key, and the change takes effect: a step that starts
   the agent restarts one that already runs. Alloy sends once a minute, so a
-  check waits before it says *No errors*, and shows no error from before the
-  last start. It also shows Alloy's warnings about data it could not send: a
-  blocked network logs no error. Where the log cannot be read, it does not
-  say *No errors*.
+  check waits before it looks, and shows no error from before the last start.
+  It also shows Alloy's warnings about data it could not send: a blocked
+  network logs no error.
+- **No error is not enough**: an Alloy that finds nothing to read logs no
+  error and sends nothing. So the check ends with Alloy's own count of what
+  the stack took, or says *NOTHING HAS REACHED TELOPI* and what to do. Alloy
+  counts each attempt as sent, so the retried and failed ones are taken off,
+  and nothing counts until a batch has ended. Where Alloy does not answer,
+  it says *COULD NOT CHECK*.
+- **What arrived before is not enough either**: on Linux, Docker and
+  Kubernetes the check reads the counts twice, 75 seconds apart. If no batch of
+  metrics ended in between, or more was refused than taken, it says *SENDING TO
+  TELOPI FAILS just now*. Alloy sends metrics once a minute, so a shorter time
+  misses a batch, and its log hides a repeated error for a minute, so the log
+  is no sign. Logs (Kubernetes) come when a pod writes and are tried again
+  after up to five minutes, so there the sign is a batch that has begun and
+  not ended. macOS (beta) reads no counts yet: its check shows only the errors.
+  `scripts/arrival_check_test.py` runs these steps against made-up counts.
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);
   a platform it does not run, such as macOS, is tried by hand.
+- **`hidden` takes a platform off Connect without losing its steps**: its
+  folder stays, the index does not list it, and CI still checks its steps.
+  To offer it again, give it its old status and its line in the index.
 
 `scripts/check_integrations.py` checks the platforms too: each field above,
 that the index lists each folder once, that `collects` names integrations
 with a snippet, the placeholders, the snippet's line (at most one per step),
-the password rules, that a `ready` or `beta` platform has steps ending in a
+the password rules, that a `ready`, `beta` or `hidden` platform has steps ending in a
 check and that a `soon` one has none and has a guide. It also fills each step
 with example values and parses it: `bash -n` for `bash` (and for each
 heredoc fed to `bash`), YAML for `yaml`, each `<<'PLIST'` as a property list;
@@ -403,11 +428,14 @@ python3 scripts/check_integrations.py \
 # the key: a wrong password, the right one, then another environment's name.
 # linux-apt, linux-rpm, docker or kubernetes (only on a kind cluster).
 python3 scripts/run_platform.py docker
+
+# The Kafka guide's commands after a platform's steps: with Kafka away, the rest must still arrive.
+python3 scripts/run_kafka.py docker
 ```
 
 [CI](.github/workflows/check.yml) runs all of them on every pull request and on
-`main`, except the last, which [its own workflow](.github/workflows/platforms.yml)
-runs when a platform's steps or the snippets they embed change.
+`main`, except the last two, which [their](.github/workflows/platforms.yml)
+[own workflows](.github/workflows/kafka.yml) run when what they try changes.
 
 ## Licence
 

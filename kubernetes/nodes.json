@@ -690,7 +690,7 @@
         "x": 0,
         "y": 6
       },
-      "description": "Each selected node now: whether it is ready or short of memory, disk or process IDs, its kubelet version, the pods it runs against the pods it can hold, and the CPU and memory pods request and use against what it can allocate. Click a node for its machine on the Machines dashboard.",
+      "description": "Each selected node now: whether it is ready or short of memory, disk or process IDs, its kubelet version, the pods it runs against the pods it can hold, and the CPU and memory pods request and use against what it can allocate. Click a node for its machine on the Machines dashboard, which stays empty until the node also sends as a machine under the node's name, with the cluster's name as the environment (Connect > Linux in the Telopi portal).",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -756,7 +756,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
+          "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
           "refId": "F",
           "instant": true,
           "range": false,
@@ -876,6 +876,18 @@
           "noValue": "No node, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1027,7 +1039,7 @@
                 "id": "links",
                 "value": [
                   {
-                    "title": "Machine ${__value.raw}",
+                    "title": "Machine ${__value.raw}, if it sends as one",
                     "url": "/d/telopi-node-exporter?var-environment=${__data.fields.cluster}&var-instance=${__value.raw}&${__url_time_range}"
                   }
                 ]
@@ -1123,7 +1135,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1256,7 +1269,8 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "decimals": 2
+          "decimals": 2,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1417,7 +1431,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": [
           {
@@ -1644,6 +1659,18 @@
           "noValue": "No pod on these nodes, or no kube-state-metrics data has arrived yet."
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byRegexp",
@@ -1939,7 +1966,7 @@
           },
           "min": 0,
           "decimals": 0,
-          "noValue": "No kubelet data"
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": []
       },
@@ -2003,7 +2030,7 @@
           },
           "min": 0,
           "decimals": 0,
-          "noValue": "No kubelet data"
+          "noValue": "No data yet? In the Telopi portal, open Connect > Kubernetes."
         },
         "overrides": []
       },
@@ -2067,7 +2094,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No kubelet data"
+          "noValue": "Connect's Kubernetes setup does not send this."
         },
         "overrides": []
       },
