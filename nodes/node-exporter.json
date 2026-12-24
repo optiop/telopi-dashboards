@@ -729,7 +729,7 @@
               "type": "auto"
             }
           },
-          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+          "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
         },
         "overrides": [
           {
@@ -1021,7 +1021,7 @@
           "min": 0,
           "max": 100,
           "decimals": 0,
-          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+          "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
         },
         "overrides": []
       },
@@ -1089,7 +1089,7 @@
           },
           "min": 0,
           "decimals": 2,
-          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+          "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
         },
         "overrides": []
       },
@@ -1161,7 +1161,7 @@
           },
           "min": 0,
           "decimals": 1,
-          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+          "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
         },
         "overrides": []
       },
@@ -1243,7 +1243,7 @@
           "min": 0,
           "max": 100,
           "decimals": 0,
-          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+          "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
         },
         "overrides": []
       },
@@ -1322,7 +1322,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+          "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
         },
         "overrides": [
           {
@@ -1422,7 +1422,7 @@
               "min": 0,
               "max": 100,
               "decimals": 0,
-              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+              "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
             },
             "overrides": []
           },
@@ -1491,7 +1491,7 @@
               "min": 0,
               "max": 100,
               "decimals": 0,
-              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+              "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
             },
             "overrides": []
           },
@@ -1569,7 +1569,7 @@
               "color": {
                 "mode": "palette-classic"
               },
-              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+              "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
             },
             "overrides": [
               {
@@ -1674,7 +1674,7 @@
               "color": {
                 "mode": "palette-classic"
               },
-              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+              "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
             },
             "overrides": [
               {
@@ -1767,7 +1767,7 @@
               },
               "min": 0,
               "decimals": 2,
-              "noValue": "No data yet? In the Telopi portal, open Connect and pick where your machine runs."
+              "noValue": "No data yet? In the Telopi portal, open Connect > Linux or Docker. Connect > Kubernetes sends no machine data."
             },
             "overrides": []
           },
