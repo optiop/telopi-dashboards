@@ -53,7 +53,7 @@ sends about 32 for each pod and some 165 besides: about 1,100 for 3 nodes with
 **The nodes' disks and load** are not in it: the Machines integration sends
 those, from an Alloy on each node. You do not need it for the Kubernetes
 dashboards and alerts, which show each node's CPU and memory in use already.
-It costs about 700 to 1,600 series for each node, often more than the pods on
+It costs about 600 to 1,600 series for each node, often more than the pods on
 it, so add it only if your plan has room.
 
 ### Send another metric
