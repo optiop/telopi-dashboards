@@ -1,7 +1,7 @@
 {
   "uid": "telopi-kubernetes-clusters",
   "title": "Kubernetes: clusters",
-  "description": "Each Kubernetes environment at a glance: nodes, pods, restarts, and CPU and memory requested and used. From kube-state-metrics, cAdvisor and the kubelet, as Grafana's Kubernetes monitoring chart and Alloy send them.",
+  "description": "Each Kubernetes environment at a glance: what is crashing or cannot start, then nodes, pods, and CPU and memory requested and used. From kube-state-metrics, cAdvisor and the kubelet, as Grafana's Kubernetes monitoring chart and Alloy send them.",
   "tags": [
     "telopi",
     "kubernetes"
@@ -89,6 +89,586 @@
   },
   "panels": [
     {
+      "id": 11,
+      "type": "row",
+      "title": "Problems now",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Crashing now",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "description": "Containers that stopped and were started again, or wait to be, in the last 15 minutes. A crashing pod still counts as Running below. The table says which, and why. After a planned restart of a node, its containers can show here for up to 15 minutes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "(count((max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\"})) == 1 and on (cluster, namespace, pod, container) ((max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[15m]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[15m])) > 0 or time() - max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_timestamp{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_timestamp{cluster=~\"$environment\"})) < 900) or max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 0) and on (cluster, namespace, pod) (max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=~\"Pending|Running\"}) == 1) unless on (cluster, namespace, pod) kube_pod_deletion_timestamp{cluster=~\"$environment\"} unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) (kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 or max by (cluster, namespace, pod, container) (kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 and on (cluster, namespace, pod) max by (cluster, namespace, pod) (kube_pod_info{cluster=~\"$environment\", created_by_kind=\"Job\"})) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"})) == 1 and on (cluster, namespace, pod, container) max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 1) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1))) or vector(0)) and on() (count(kube_pod_info{cluster=~\"$environment\"}) > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "Cannot start",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "description": "Pods that are not coming up: an image that cannot be pulled, a missing secret or config, or no node with room for more than 5 minutes. A pod whose first steps (init containers) are still running counts after an hour.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "(count(max by (cluster, namespace, pod) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1) or (max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Pending\"}) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_created{cluster=~\"$environment\"}) > 300 or max by (cluster, namespace, pod) (count_over_time((kube_pod_status_phase{cluster=~\"$environment\", phase=\"Pending\"} == 1)[10m:1m])) >= 5) unless on (cluster, namespace, pod) ((max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\"})) == 1 and on (cluster, namespace, pod, container) ((max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[15m]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[15m])) > 0 or time() - max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_timestamp{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_timestamp{cluster=~\"$environment\"})) < 900) or max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 0) and on (cluster, namespace, pod) (max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=~\"Pending|Running\"}) == 1) unless on (cluster, namespace, pod) kube_pod_deletion_timestamp{cluster=~\"$environment\"} unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) (kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 or max by (cluster, namespace, pod, container) (kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 and on (cluster, namespace, pod) max by (cluster, namespace, pod) (kube_pod_info{cluster=~\"$environment\", created_by_kind=\"Job\"})) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"})) == 1 and on (cluster, namespace, pod, container) max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 1) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1))) unless on (cluster, namespace, pod) kube_pod_deletion_timestamp{cluster=~\"$environment\"} unless on (cluster, namespace, pod) (max by (cluster, namespace, pod) (kube_pod_init_container_status_running{cluster=~\"$environment\"}) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600)))) or vector(0)) and on() (count(kube_pod_info{cluster=~\"$environment\"}) > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "id": 22,
+      "type": "stat",
+      "title": "Out of memory",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "description": "Containers that Kubernetes stopped in the last hour because they used more memory than their limit (OOMKilled).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "(count((max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"})) == 1 and on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[1h])) > 0 or time() - max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_timestamp{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_timestamp{cluster=~\"$environment\"})) < 3600) or max by (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"} or kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"})) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600 or time() - max by (cluster, namespace, pod) (kube_pod_completion_time{cluster=~\"$environment\"}) < 3600)))) or vector(0)) and on() (count(kube_pod_info{cluster=~\"$environment\"}) > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Restarts, last hour",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "description": "How often containers restarted in the last hour. A few after a deploy are normal; a number that keeps growing is a crash. For a pod older than an hour it counts from when Telopi first saw it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "(round(sum((max by (cluster, namespace, pod, container) ((kube_pod_container_status_restarts_total{cluster=~\"$environment\"} or kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"})) and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600) or max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[1h]))))) or vector(0)) and on() (count(kube_pod_info{cluster=~\"$environment\"}) > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "What needs a look",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "description": "Containers that are crashing or ran out of memory in the last hour, and pods that cannot start: why, in words, with the name Kubernetes gives it. Restarts are counted since the pod was made. Open a pod to see more.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "(max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\"})) == 1 and on (cluster, namespace, pod, container) ((max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\"})) == 1 and on (cluster, namespace, pod, container) ((max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[15m]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[15m])) > 0 or time() - max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_timestamp{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_timestamp{cluster=~\"$environment\"})) < 900) or max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 0) and on (cluster, namespace, pod) (max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=~\"Pending|Running\"}) == 1) unless on (cluster, namespace, pod) kube_pod_deletion_timestamp{cluster=~\"$environment\"} unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) (kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 or max by (cluster, namespace, pod, container) (kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 and on (cluster, namespace, pod) max by (cluster, namespace, pod) (kube_pod_info{cluster=~\"$environment\", created_by_kind=\"Job\"})) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"})) == 1 and on (cluster, namespace, pod, container) max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 1) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1)) or (max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"})) == 1 and on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[1h])) > 0 or time() - max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_timestamp{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_timestamp{cluster=~\"$environment\"})) < 3600) or max by (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"} or kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"})) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600 or time() - max by (cluster, namespace, pod) (kube_pod_completion_time{cluster=~\"$environment\"}) < 3600)))) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"} or kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"})) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600 or time() - max by (cluster, namespace, pod) (kube_pod_completion_time{cluster=~\"$environment\"}) < 3600)) or max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"} or kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"OOMKilled\"})) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600 or time() - max by (cluster, namespace, pod) (kube_pod_completion_time{cluster=~\"$environment\"}) < 3600) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1)) * on (cluster, namespace, pod, container) group_left () max by (cluster, namespace, pod, container) ((kube_pod_container_status_restarts_total{cluster=~\"$environment\"} or kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"})) or (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1) * on (cluster, namespace, pod, container) group_left () max by (cluster, namespace, pod, container) ((kube_pod_container_status_restarts_total{cluster=~\"$environment\"} or kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"})) or label_replace((max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Pending\"}) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_created{cluster=~\"$environment\"}) > 300 or max by (cluster, namespace, pod) (count_over_time((kube_pod_status_phase{cluster=~\"$environment\", phase=\"Pending\"} == 1)[10m:1m])) >= 5) unless on (cluster, namespace, pod) ((max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\"})) == 1 and on (cluster, namespace, pod, container) ((max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[15m]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[15m])) > 0 or time() - max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_timestamp{cluster=~\"$environment\"} or kube_pod_init_container_status_last_terminated_timestamp{cluster=~\"$environment\"})) < 900) or max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 0) and on (cluster, namespace, pod) (max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=~\"Pending|Running\"}) == 1) unless on (cluster, namespace, pod) kube_pod_deletion_timestamp{cluster=~\"$environment\"} unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) (kube_pod_init_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 or max by (cluster, namespace, pod, container) (kube_pod_container_status_terminated_reason{cluster=~\"$environment\", reason=\"Completed\"}) == 1 and on (cluster, namespace, pod) max by (cluster, namespace, pod) (kube_pod_info{cluster=~\"$environment\", created_by_kind=\"Job\"})) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason=\"Unknown\"})) == 1 and on (cluster, namespace, pod, container) max by (cluster, namespace, pod, container) ((kube_pod_container_status_running{cluster=~\"$environment\"} or kube_pod_init_container_status_running{cluster=~\"$environment\"})) == 1) unless on (cluster, namespace, pod, container) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1))) unless on (cluster, namespace, pod) kube_pod_deletion_timestamp{cluster=~\"$environment\"} unless on (cluster, namespace, pod) (max by (cluster, namespace, pod) (kube_pod_init_container_status_running{cluster=~\"$environment\"}) == 1 and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600))) unless on (cluster, namespace, pod) (max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"} or kube_pod_init_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"ErrImagePull|ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError|CreateContainerError\"})) == 1), \"reason\", \"Pending\", \"\", \"\") * 0",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "cluster": 0,
+              "namespace": 1,
+              "pod": 2,
+              "container": 3,
+              "reason": 4,
+              "Value": 5
+            },
+            "renameByName": {
+              "cluster": "Environment",
+              "namespace": "Namespace",
+              "pod": "Pod",
+              "container": "Container",
+              "reason": "What is wrong",
+              "Value": "Restarts"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "noValue": "Nothing is crashing, out of memory or stuck, or no kube-state-metrics data has arrived yet."
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Namespace"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Workloads in ${__data.fields.cluster} / ${__value.raw}",
+                    "url": "/d/telopi-kubernetes-workloads?var-environment=${__data.fields.cluster}&var-namespace=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "What is wrong"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Error": {
+                        "text": "Stops with an error (Error)",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "OOMKilled": {
+                        "text": "Runs out of memory (OOMKilled)",
+                        "color": "red",
+                        "index": 1
+                      },
+                      "Completed": {
+                        "text": "Stops and is started again (Completed)",
+                        "color": "red",
+                        "index": 2
+                      },
+                      "StartError": {
+                        "text": "Its command cannot be run (StartError)",
+                        "color": "red",
+                        "index": 3
+                      },
+                      "ContainerCannotRun": {
+                        "text": "Its command cannot be run (ContainerCannotRun)",
+                        "color": "red",
+                        "index": 4
+                      },
+                      "Unknown": {
+                        "text": "Stopped with its machine (Unknown)",
+                        "color": "red",
+                        "index": 5
+                      },
+                      "ErrImagePull": {
+                        "text": "Its image cannot be pulled (ErrImagePull)",
+                        "color": "red",
+                        "index": 6
+                      },
+                      "ImagePullBackOff": {
+                        "text": "Its image cannot be pulled (ImagePullBackOff)",
+                        "color": "red",
+                        "index": 7
+                      },
+                      "ErrImageNeverPull": {
+                        "text": "Its image is not on the node (ErrImageNeverPull)",
+                        "color": "red",
+                        "index": 8
+                      },
+                      "InvalidImageName": {
+                        "text": "Its image name is wrong (InvalidImageName)",
+                        "color": "red",
+                        "index": 9
+                      },
+                      "CreateContainerConfigError": {
+                        "text": "Missing secret or config (CreateContainerConfigError)",
+                        "color": "red",
+                        "index": 10
+                      },
+                      "CreateContainerError": {
+                        "text": "Its container cannot be created (CreateContainerError)",
+                        "color": "red",
+                        "index": 11
+                      },
+                      "Pending": {
+                        "text": "Not started for 5 minutes (Pending)",
+                        "color": "red",
+                        "index": 12
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".+",
+                      "result": {
+                        "color": "red",
+                        "index": 13
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 345
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pod"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Pod ${__value.raw}",
+                    "url": "/d/telopi-kubernetes-pods?var-environment=${__data.fields.cluster}&var-namespace=${__data.fields.namespace}&var-pod=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Container"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Environment"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Restarts"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Restarts",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
       "id": 1,
       "type": "row",
       "title": "$environment",
@@ -97,7 +677,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 13
       },
       "panels": [],
       "repeat": "environment"
@@ -108,9 +688,9 @@
       "title": "Nodes",
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 5,
         "x": 0,
-        "y": 1
+        "y": 14
       },
       "description": "Nodes whose Ready condition is true, and those whose is false or unknown: those take no new pods.",
       "datasource": {
@@ -249,11 +829,11 @@
       "title": "Pods",
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 4,
-        "y": 1
+        "w": 5,
+        "x": 5,
+        "y": 14
       },
-      "description": "Pods running, and pods not running: waiting to be scheduled or started, failed, or on a node that stopped reporting.",
+      "description": "Pods running, and pods not running: waiting to be scheduled or started, failed, or on a node that stopped reporting. A pod that keeps crashing counts as running: see Crashing now.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -385,90 +965,14 @@
       }
     },
     {
-      "id": 4,
-      "type": "stat",
-      "title": "Restarts, last hour",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 8,
-        "y": 1
-      },
-      "description": "Container restarts in the last hour. A few after a deploy are normal; a steady count is a crash loop.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "gaas-mimir"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "gaas-mimir"
-          },
-          "expr": "(sum(increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h])) or vector(0)) and on() (count(kube_node_info{cluster=~\"$environment\"}) > 0)",
-          "refId": "A",
-          "instant": false,
-          "range": true,
-          "interval": "1m"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 0
-              },
-              {
-                "color": "orange",
-                "value": 1
-              },
-              {
-                "color": "red",
-                "value": 10
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "area",
-        "textMode": "auto",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "wideLayout": true,
-        "showPercentChange": false
-      }
-    },
-    {
       "id": 5,
       "type": "stat",
       "title": "CPU requested",
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 12,
-        "y": 1
+        "w": 5,
+        "x": 10,
+        "y": 14
       },
       "description": "CPU that running and pending pods request, of what the nodes can allocate. Near 100%, new pods stay pending.",
       "datasource": {
@@ -542,9 +1046,9 @@
       "title": "Memory requested",
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 16,
-        "y": 1
+        "w": 5,
+        "x": 15,
+        "y": 14
       },
       "description": "Memory that running and pending pods request, of what the nodes can allocate.",
       "datasource": {
@@ -620,7 +1124,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 1
+        "y": 14
       },
       "description": "CPU the containers use, of what the nodes can allocate. Needs cAdvisor's metrics; empty with kube-state-metrics alone.",
       "datasource": {
@@ -697,7 +1201,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 5
+        "y": 18
       },
       "description": "In cores. Used needs cAdvisor's metrics.",
       "datasource": {
@@ -860,7 +1364,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 5
+        "y": 18
       },
       "description": "Used is the containers' working set, what the kernel counts against a limit. Needs cAdvisor's metrics.",
       "datasource": {
@@ -1022,7 +1526,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 5
+        "y": 18
       },
       "description": "How many pods are in each phase.",
       "datasource": {
@@ -1160,162 +1664,29 @@
       }
     },
     {
-      "id": 11,
+      "id": 23,
       "type": "row",
-      "title": "Problems now",
+      "title": "Earlier crashes",
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 13
+        "y": 26
       },
       "panels": []
     },
     {
-      "id": 12,
-      "type": "table",
-      "title": "Containers that cannot start",
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 14
-      },
-      "description": "Containers waiting for a reason that needs a look: crash-looping, an image that cannot be pulled, a missing secret or config.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "gaas-mimir"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "gaas-mimir"
-          },
-          "expr": "max by (cluster, namespace, pod, container, reason) (kube_pod_container_status_waiting_reason{cluster=~\"$environment\", reason=~\"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError|CreateContainerError|InvalidImageName\"}) > 0",
-          "refId": "A",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "Value": true
-            },
-            "indexByName": {
-              "cluster": 0,
-              "namespace": 1,
-              "pod": 2,
-              "container": 3,
-              "reason": 4
-            },
-            "renameByName": {
-              "cluster": "Environment",
-              "namespace": "Namespace",
-              "pod": "Pod",
-              "container": "Container",
-              "reason": "Reason"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "filterable": true,
-            "cellOptions": {
-              "type": "auto"
-            }
-          },
-          "noValue": "No container is stuck starting, or no kube-state-metrics data has arrived yet."
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": "/.*/"
-            },
-            "properties": [
-              {
-                "id": "noValue",
-                "value": "-"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Namespace"
-            },
-            "properties": [
-              {
-                "id": "links",
-                "value": [
-                  {
-                    "title": "Workloads in ${__data.fields.cluster} / ${__value.raw}",
-                    "url": "/d/telopi-kubernetes-workloads?var-environment=${__data.fields.cluster}&var-namespace=${__value.raw}&${__url_time_range}"
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Reason"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "regex",
-                    "options": {
-                      "pattern": ".+",
-                      "result": {
-                        "color": "red",
-                        "index": 0
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false
-        }
-      }
-    },
-    {
       "id": 13,
       "type": "table",
-      "title": "Containers last stopped by an error",
+      "title": "Containers whose last stop was an error",
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 14
+        "w": 24,
+        "x": 0,
+        "y": 27
       },
-      "description": "Containers whose last run ended out of memory (OOMKilled) or with an error, and how often each restarted.",
+      "description": "Also those that run well again: why the last run stopped, and how often each restarted since its pod was made.",
       "datasource": {
         "type": "prometheus",
         "uid": "gaas-mimir"
@@ -1326,7 +1697,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "max by (cluster, namespace, pod, container, reason) (kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason=~\"OOMKilled|Error|ContainerCannotRun\"} > 0) * on (cluster, namespace, pod, container) group_left () max by (cluster, namespace, pod, container) (kube_pod_container_status_restarts_total{cluster=~\"$environment\"})",
+          "expr": "max by (cluster, namespace, pod, container, reason) ((kube_pod_container_status_last_terminated_reason{cluster=~\"$environment\", reason!~\"Completed|Unknown\"} or kube_pod_init_container_status_last_terminated_reason{cluster=~\"$environment\", reason!~\"Completed|Unknown\"}) > 0) * on (cluster, namespace, pod, container) group_left () max by (cluster, namespace, pod, container) ((kube_pod_container_status_restarts_total{cluster=~\"$environment\"} or kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}))",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -1397,6 +1768,10 @@
                     "url": "/d/telopi-kubernetes-workloads?var-environment=${__data.fields.cluster}&var-namespace=${__value.raw}&${__url_time_range}"
                   }
                 ]
+              },
+              {
+                "id": "custom.width",
+                "value": 115
               }
             ]
           },
@@ -1441,6 +1816,46 @@
                 "value": {
                   "type": "color-text"
                 }
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Environment"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Container"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 160
               }
             ]
           }
@@ -1469,7 +1884,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 35
       },
       "panels": []
     },
@@ -1481,7 +1896,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 36
       },
       "description": "Each namespace now. CPU in cores; used needs cAdvisor's metrics. Open one to see its workloads.",
       "datasource": {
@@ -1549,7 +1964,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum by (cluster, namespace) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h]))",
+          "expr": "round(sum by (cluster, namespace) ((max by (cluster, namespace, pod, container) ((kube_pod_container_status_restarts_total{cluster=~\"$environment\"} or kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"})) and on (cluster, namespace, pod) (time() - max by (cluster, namespace, pod) (kube_pod_start_time{cluster=~\"$environment\"}) < 3600) or max by (cluster, namespace, pod, container) (increase(kube_pod_container_status_restarts_total{cluster=~\"$environment\"}[1h]) or increase(kube_pod_init_container_status_restarts_total{cluster=~\"$environment\"}[1h])))))",
           "refId": "F",
           "instant": true,
           "range": false,
@@ -1760,7 +2175,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 33
+        "y": 46
       },
       "panels": [
         {
@@ -1771,7 +2186,7 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 34
+            "y": 47
           },
           "description": "Each node now: whether it is ready, what it can allocate, and how much of that running and pending pods request.",
           "datasource": {
@@ -1839,7 +2254,7 @@
                 "type": "prometheus",
                 "uid": "gaas-mimir"
               },
-              "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
+              "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
               "refId": "F",
               "instant": true,
               "range": false,
@@ -2111,7 +2526,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 34
+        "y": 47
       },
       "panels": [
         {
@@ -2122,7 +2537,7 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 35
+            "y": 48
           },
           "description": "Each persistent volume claim that a running pod mounts, as the kubelet measures it. Empty without the kubelet's metrics.",
           "datasource": {

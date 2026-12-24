@@ -756,7 +756,7 @@
             "type": "prometheus",
             "uid": "gaas-mimir"
           },
-          "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
+          "expr": "sum by (cluster, node) (kube_pod_info{cluster=~\"$environment\", node=~\"$node\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{cluster=~\"$environment\", phase=\"Running\"}))",
           "refId": "F",
           "instant": true,
           "range": false,
