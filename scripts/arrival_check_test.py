@@ -21,6 +21,7 @@ import yaml
 
 ROOT = pathlib.Path(os.environ.get("CATALOG", pathlib.Path(__file__).resolve().parent.parent))
 NOTHING, PART = "NOTHING HAS REACHED TELOPI", "ONLY PART HAS REACHED TELOPI"
+QUIET = "NO NEW LOG LINE REACHED TELOPI"
 UNKNOWN, ARRIVED = "COULD NOT CHECK", "Telopi has received your data"
 FAILS, LOGS_FAIL = "SENDING TO TELOPI FAILS just now", "SENDING LOGS TO TELOPI FAILS just now"
 REFUSED = 'level=error msg="non-recoverable error" component_id=prometheus.remote_write.{} err="server returned HTTP status 401 Unauthorized"'
@@ -29,6 +30,8 @@ LIMITED = 'level=warn msg="Failed to send batch, retrying" component_id=promethe
 # Where each guide's Alloy listens.
 PORTS = {"kubernetes": 12345, "linux": 12345, "docker": 12399,
          "In Kubernetes": 12345, "On a Linux machine": 12346, "With Docker Compose": 12398}
+READ = []  # when the last check read Alloy's counts, in seconds
+FAR_APART = 70  # seconds: a real Alloy that is well was sometimes misjudged after 60, never after 70
 # One stand-in for every command. The clock is in seconds; the check begins at 0, which is START for date.
 FAKE = r'''
 import datetime, json, os, pathlib, re, sys
@@ -51,6 +54,7 @@ def page(path, port, limit):
     if path == "/-/ready":
         leave(0, "Alloy is ready.\n")
     if path == "/metrics":
+        state["read"].append(state["clock"])
         leave(0, world["before"] if state["clock"] < 100 and not state["asked"] and not state.update(asked=True) else world["after"])
     if path == "/api/v0/component/prometheus.exporter.kafka.kafka/metrics" and world["kafka"]:
         kafka = world["kafka"]
@@ -108,10 +112,12 @@ leave()
 '''
 
 
-def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0, logs=None, lost=0):
-    """Alloy's own page of counts, as its version 1.23 writes them. ended: when the last batch did."""
+def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0, logs=None, lost=0,
+            begun=None, answers=None, start="1.79999e+09"):
+    """Alloy's own page of counts, as its version 1.23 writes them. ended: when the last batch did.
+    begun: batches of logs; answers: {status: attempts}, with -1 for no answer. start: when Alloy started."""
     at = f'component_id="prometheus.remote_write.{which}",component_path="/",remote_name="a1",url="https://x/push"'
-    out = ["HTTP/1.0 200 OK\r", "\r", "# TYPE prometheus_remote_storage_samples_total counter"]
+    out = ["HTTP/1.0 200 OK\r", "\r", f"process_start_time_seconds {start}", "# TYPE prometheus_remote_storage_samples_total counter"]
     out += [f"prometheus_remote_storage_samples_{k}{{{at}}} {v}" for k, v in
             {"total": total, "retried_total": retried, "failed_total": failed, "pending": pending, "dropped_total": 7}.items()]
     out.append(f"prometheus_remote_storage_queue_highest_sent_timestamp_seconds{{{at}}} {ended if ended > 1 else '1.800000075e+09' if ended else 0}")
@@ -121,6 +127,12 @@ def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0,
     if logs is not None:
         out.append(f'loki_write_sent_entries_total{{component_id="loki.write.kubernetes",host="x"}} {logs}')
         out.append(f'loki_write_dropped_entries_total{{component_id="loki.write.kubernetes",host="x",reason="ingester_error"}} {lost}')
+        answers = {204: 9 if float(logs) else 0} if answers is None else answers
+        batches = 'component_id="loki.write.kubernetes",component_path="/",host="x"'
+        out.append(f"loki_write_request_size_bytes_count{{{batches}}} {sum(answers.values()) if begun is None else begun}")
+        out.append(f"loki_write_batch_retries_total{{{batches}}} {sum(n for code, n in answers.items() if code in (429, 503, -1))}")
+        out += [f'loki_write_request_duration_seconds_bucket{{{batches},status_code="{code}",le="+Inf"}} {n}\n'
+                f'loki_write_request_duration_seconds_count{{{batches},status_code="{code}"}} {n}' for code, n in answers.items() if n]
     return "\n".join(out) + "\n"
 
 
@@ -165,12 +177,14 @@ def output(code, port, pages, log=(), kafka=None, slow_sudo=0):
         folder = pathlib.Path(d)
         (folder / "world").write_text(json.dumps({"port": port, "before": before, "after": after, "silent": not after,
                                                   "kafka": kafka, "slow_sudo": slow_sudo}))
-        (folder / "state").write_text(json.dumps({"clock": 0, "asked": False, "log": list(log)}))
+        (folder / "state").write_text(json.dumps({"clock": 0, "asked": False, "read": [], "log": list(log)}))
         for name in ("kubectl", "docker", "curl", "sudo", "systemctl", "journalctl", "sleep", "date"):
             (folder / name).write_text(f"#!{sys.executable} -IS\n{FAKE}")
             (folder / name).chmod(0o755)
         env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "FAKES": d}
-        return subprocess.run(["bash", "-c", code], env=env, capture_output=True, text=True, timeout=30).stdout
+        text = subprocess.run(["bash", "-c", code], env=env, capture_output=True, text=True, timeout=30).stdout
+        READ[:] = json.loads((folder / "state").read_text())["read"]
+        return text
 
 
 class LastStep(unittest.TestCase):
@@ -189,7 +203,7 @@ class LastStep(unittest.TestCase):
         return output(last_code(platform), PORTS[platform], both(which, counts, before), [(100, log.format(which))] if log else ())
 
     def says(self, text, one, *more):
-        self.assertEqual([x for x in (NOTHING, UNKNOWN, PART, FAILS, LOGS_FAIL, ARRIVED) if x in text], [one], text)
+        self.assertEqual([x for x in (NOTHING, UNKNOWN, PART, FAILS, LOGS_FAIL, QUIET, ARRIVED) if x in text], [one], text)
         for x in more:
             self.assertIn(x, text)
 
@@ -243,6 +257,21 @@ class LastStep(unittest.TestCase):
     def test_alloy_restarted_between_the_two_readings(self):
         self.each(ARRIVED, ": 1000 metric values", total=1000, nodes=900, logs=5, before={"total": 90000, "failed": 50, "logs": 700})
 
+    def test_alloy_restarted_and_sent_as_much_again(self):
+        """No count fell, but none is from before either."""
+        self.each(ARRIVED, ": 900 metric values", total=900, nodes=900, logs=5, before={"total": 900, "ended": True, "start": "1.79998e+09"})
+
+    def test_more_was_refused_before_than_has_arrived_since(self):
+        """Nothing waits, so what is left of the count has arrived."""
+        self.each(ARRIVED, ": 2000 metric values", total=7000, failed=5000, nodes=900, logs=5, before={"total": 6000, "failed": 5000})
+
+    def test_the_two_readings_are_far_enough_apart(self):
+        for platform in self.PLATFORMS:
+            with self.subTest(platform):
+                self.step(platform, {"total": 9})
+                self.assertEqual(len(READ), 2)
+                self.assertGreaterEqual(READ[1] - READ[0], FAR_APART)
+
     def test_the_code_can_be_pasted(self):
         """zsh runs a pasted comment as a command, and an old bash takes ! for its history."""
         for platform in self.PLATFORMS:
@@ -278,12 +307,56 @@ class LastStep(unittest.TestCase):
                              ({"failed": 5000, "nodes": 900, "logs": 500}, "logs, but no metrics")):
             self.says(self.step("kubernetes", {"total": 5000, **counts}), PART, part)
 
-    def test_only_logs_fail_now(self):
-        """Pods that wrote nothing in between are no failure; lines given up while none arrive are."""
-        counts = {"total": 5000, "nodes": 900, "logs": 500}
-        self.says(self.step("kubernetes", {**counts, "lost": 40}, {"logs": 500, "lost": 0}), LOGS_FAIL, "500 log lines")
-        self.says(self.step("kubernetes", {**counts, "lost": 40}, {"logs": 500, "lost": 40}), ARRIVED)
-        self.says(self.step("kubernetes", {**counts, "lost": 40}, {"logs": 400, "lost": 0}), ARRIVED)
+    def logs(self, before, now, one, *more):
+        """The verdict on logs, while metrics arrive. before and now: (lines taken, lines lost, batches begun, answers)."""
+        keys = "logs", "lost", "begun", "answers"
+        self.says(self.step("kubernetes", {"total": 5000, "nodes": 900, **dict(zip(keys, now))}, dict(zip(keys, before))), one, *more)
+
+    def test_logs_are_refused_for_good(self):
+        self.logs((500, 0, 9, {204: 9}), (500, 40, 11, {204: 9, 401: 2}), LOGS_FAIL, "success: 401.", "500 log lines")
+
+    def test_logs_are_tried_again(self):
+        """Alloy logs no error for it: the answers are the only sign, and the reason."""
+        self.logs((500, 0, 10, {204: 9, 429: 2}), (500, 0, 10, {204: 9, 429: 3}), LOGS_FAIL, "success: 429.", "Alloy's log shows no error.")
+        self.logs((500, 0, 10, {204: 9, -1: 2}), (500, 0, 10, {204: 9, -1: 3}), LOGS_FAIL, "success: no answer.")
+        # So many earlier attempts were repaired that only the new one tells.
+        self.logs((500, 0, 10, {204: 9, 429: 15}), (500, 0, 10, {204: 9, 429: 16}), LOGS_FAIL)
+        self.logs((500, 0, 9, {204: 9}), (500, 0, 10, {204: 9, 503: 1}), LOGS_FAIL, "success: 503.")
+
+    def test_logs_wait_minutes_for_the_next_attempt(self):
+        """No count moves, but a batch has begun and not ended. Before it, others were given up after 10 attempts each."""
+        for page in (500, 0, 10, {204: 9, 429: 8}), (500, 80, 12, {204: 9, 429: 28}), (500, 80, 13, {204: 9, 400: 1, 503: 20, -1: 8}):
+            self.logs(page, page, LOGS_FAIL)
+
+    def test_more_log_lines_lost_than_taken(self):
+        self.logs((499, 0, 9, {204: 9}), (500, 40, 11, {204: 10, 400: 1}), LOGS_FAIL, "success: 400.")
+
+    def test_a_few_log_lines_lost(self):
+        self.logs((400, 0, 9, {204: 9}), (500, 40, 11, {204: 10, 400: 1}), ARRIVED)
+
+    def test_logs_arrive_again(self):
+        self.logs((500, 0, 10, {204: 9, 429: 8}), (900, 0, 12, {204: 12, 429: 9}), ARRIVED, "900 log lines")
+
+    def test_pods_that_wrote_nothing(self):
+        """No failure, but after an earlier one nobody can tell whether the next line will be taken."""
+        for page in (500, 0, 9, {204: 9}), (500, 0, 10, {204: 9}):
+            self.logs((500, 0, 9, {204: 9}), page, ARRIVED)
+        for page in (500, 0, 9, {204: 9, 429: 3}), (500, 40, 10, {204: 9, 429: 10}), (500, 40, 10, {204: 9, 401: 1}):
+            self.logs(page, page, QUIET)
+
+    def test_an_open_batch_that_nobody_can_tell(self):
+        """Repaired attempts hide that this batch is still open: no good news, and no certain failure either."""
+        page = 500, 0, 10, {204: 9, 429: 15}
+        self.logs(page, page, QUIET, "success: 429.")
+
+    def test_no_log_line_was_ever_taken(self):
+        self.logs((0, 0, 1, {429: 4}), (0, 0, 1, {429: 5}), PART, "no logs. Sending them fails just now.", "success: 429.")
+        self.logs((0, 0, 0, {}), (0, 0, 0, {}), PART, "Fine if your pods wrote none")
+
+    def test_alloy_restarted_while_logs_fail(self):
+        first = {"logs": 500, "begun": 10, "answers": {204: 9, 429: 8}, "start": "1.79998e+09"}
+        now = {"total": 5000, "nodes": 900, "logs": 5, "begun": 2, "answers": {204: 2}}
+        self.says(self.step("kubernetes", now, first), ARRIVED)
 
 
 class KafkaGuide(unittest.TestCase):
@@ -324,6 +397,19 @@ class KafkaGuide(unittest.TestCase):
 
     def test_alloy_restarted_between_the_two_readings(self):
         self.each(self.ARRIVED, ": 300 metric", counts={"total": 300}, before={"total": 9000, "failed": 40})
+
+    def test_alloy_restarted_and_sent_as_much_again(self):
+        self.each(self.ARRIVED, ": 300 metric", counts={"total": 300}, before={"total": 300, "ended": True, "start": "1.79998e+09"})
+
+    def test_more_was_refused_before_than_has_arrived_since(self):
+        self.each(self.ARRIVED, ": 200 metric", counts={"total": 700, "failed": 500}, before={"total": 600, "failed": 500})
+
+    def test_the_two_readings_are_far_enough_apart(self):
+        for part, code in kafka_checks().items():
+            with self.subTest(part):
+                output(code, PORTS[part], both("kafka", {"total": 300}, None), kafka=self.RUNS)
+                self.assertEqual(len(READ), 2)
+                self.assertGreaterEqual(READ[1] - READ[0], FAR_APART)
 
     def test_kafka_stopped(self):
         """The exporter still gives the count of brokers it remembers, and logs why it could not read."""

@@ -368,11 +368,14 @@ Only a step's `code` is filled, and only with these:
   counts each attempt as sent, so the retried and failed ones are taken off,
   and nothing counts until a batch has ended. Where Alloy does not answer,
   it says *COULD NOT CHECK*.
-- **What arrived before is not enough either**: the check reads the counts
-  twice, 75 seconds apart. If no batch ended in between, or more was refused
-  than taken, it says *SENDING TO TELOPI FAILS just now*. Alloy sends once a
-  minute, so a shorter time misses a batch, and its log hides a repeated error
-  for a minute, so the log is no sign.
+- **What arrived before is not enough either**: on Linux, Docker and
+  Kubernetes the check reads the counts twice, 75 seconds apart. If no batch of
+  metrics ended in between, or more was refused than taken, it says *SENDING TO
+  TELOPI FAILS just now*. Alloy sends metrics once a minute, so a shorter time
+  misses a batch, and its log hides a repeated error for a minute, so the log
+  is no sign. Logs (Kubernetes) come when a pod writes and are tried again
+  after up to five minutes, so there the sign is a batch that has begun and
+  not ended. macOS (beta) reads no counts yet: its check shows only the errors.
   `scripts/arrival_check_test.py` runs these steps against made-up counts.
 - **It is tried before it is `ready`**: CI runs the Linux (apt and rpm),
   Docker and Kubernetes steps for real (`scripts/run_platform.py`, below);

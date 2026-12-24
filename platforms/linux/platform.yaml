@@ -86,39 +86,44 @@ steps:
   # off, and nothing counts until a batch has ended (highest_sent is above 0).
   # They are read twice, 75 seconds apart, since a count from the start cannot
   # show that sending fails now: a batch must have ended in between, with more
-  # taken than refused. Alloy sends once a minute, and its log hides a
+  # taken than refused. Another start time means that Alloy started anew, and
+  # its counts with it. Alloy sends once a minute, and its log hides a
   # repeated error for a minute, so the log is no sign. The code has no
   # comment and no exclamation mark: pasted into zsh or an old bash, they
   # print errors just above the answer.
   - title: Check that it arrived
     text: >-
       Alloy should be active, and the last line says whether Telopi has
-      received your data and still takes it, by Alloy's own counts. Within a
-      few minutes See it arrive, on Connect in the portal, shows Arriving
-      for metrics, and the Machines dashboard in your Grafana fills. If
-      sending fails just now, or nothing has reached Telopi, look at the
-      errors above that line: a 401 is a wrong username or password; "Failed
-      to send batch" with no HTTP status means Alloy cannot reach Telopi,
-      often because a firewall blocks HTTPS. In a container such as LXC
-      Alloy also logs an error about udev, which is harmless and left out.
+      received your data and still takes it, by Alloy's own counts. Within
+      a few minutes See it arrive, on Connect in the portal, shows
+      Arriving for metrics, and the Machines dashboard in your Grafana
+      fills. If sending fails just now, or nothing has reached Telopi,
+      look at the errors above that line: a 401 is a wrong username or
+      password; "Failed to send batch" with no HTTP status means Alloy
+      cannot reach Telopi, often because a firewall blocks HTTPS. In a
+      container such as LXC Alloy also logs an error about udev, which is
+      harmless and left out. The check expects the configuration as it is
+      above: metrics every 60 seconds, and Telopi as the only endpoint.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking in two minutes."
       sudo true && sleep 45 && {
-        before="$(curl -s --noproxy '*' http://127.0.0.1:12345/metrics | grep '^prometheus_remote_storage')"
+        before="$(curl -s --noproxy '*' http://127.0.0.1:12345/metrics | grep -E '^(prometheus_remote_storage|process_start_time)_')"
         sleep 75
         systemctl is-active alloy
         sudo journalctl -u alloy --since "2 minutes ago" --no-pager | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" | grep -v "udev device properties" || echo "Alloy's log shows no error."
         { echo "$before"; echo NOW; curl -s --noproxy '*' http://127.0.0.1:12345/metrics; } |
         awk '
-          /^NOW$/ { seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
+          /^NOW$/ { start0 = start; seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; seen = total = sent = failed = pending = ended = 0 }
+          /^process_start_time_seconds / { start = $2 }
           /^prometheus_remote_storage_samples_total[{].*remote_write[.]machines"/ { seen = 1; total += $NF; sent += $NF }
           /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]machines"/ { sent -= $NF }
           /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]machines"/ { sent -= $NF; failed += $NF }
           /^prometheus_remote_storage_samples_pending[{].*remote_write[.]machines"/ { pending += $NF }
           /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]machines"/ { ended += $NF }
           END {
-            if (total < total0) sent0 = failed0 = ended0 = 0
+            if (start == start0 && total >= total0) same = 1
+            if (same == 0) sent0 = failed0 = ended0 = 0
             stuck = (ended == ended0 || sent - sent0 <= failed - failed0)
             if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
             if (seen == 0 || seen0 == 0) print "COULD NOT CHECK: Alloy did not answer. Run this step again. The same again? This shows why: sudo journalctl -u alloy -n 50"
