@@ -81,42 +81,55 @@ steps:
         --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
       kubectl --namespace telopi rollout restart deployment/alloy
   # The last lines come from Alloy's own counts. It counts an attempt as sent
-  # before the answer is known, so the refused and repeated ones are taken off,
-  # and nothing counts until a batch has ended (highest_sent is above 0). The
-  # code has no comment and no exclamation mark: pasted into zsh or an old
-  # bash, they print errors just above the answer.
+  # before the answer is known, so the refused and repeated ones are taken
+  # off, and nothing counts until a batch has ended (highest_sent is above 0).
+  # They are read twice, 75 seconds apart, since a count from the start cannot
+  # show that sending fails now: a batch must have ended in between, with more
+  # taken than refused. Alloy sends once a minute, and its log hides a
+  # repeated error for a minute, so the log is no sign. The code has no
+  # comment and no exclamation mark: pasted into zsh or an old bash, they
+  # print errors just above the answer.
   - title: Check that it arrived
     text: >-
-      The last line says whether Telopi has received your data, by Alloy's
-      own count. Within a few minutes See it arrive, on Connect in the
-      portal, shows Arriving for logs and metrics, and the Kubernetes
-      dashboards in your Grafana fill. To read the pods' logs, open Explore
-      in your Grafana, pick Loki and query {cluster="production"} with your
-      environment's name. If nothing has reached Telopi, look at the errors
-      above that line: a 401 is a wrong username or password; "Failed to send
-      batch" with no HTTP status means Alloy cannot reach Telopi, often
-      because a firewall blocks HTTPS.
+      The last line says whether Telopi has received your data and still
+      takes it, by Alloy's own counts. Within a few minutes See it arrive,
+      on Connect in the portal, shows Arriving for logs and metrics, and the
+      Kubernetes dashboards in your Grafana fill. To read the pods' logs,
+      open Explore in your Grafana, pick Loki and query
+      {cluster="production"} with your environment's name. If sending fails
+      just now, or nothing has reached Telopi, look at the errors above that
+      line: a 401 is a wrong username or password; "Failed to send batch"
+      with no HTTP status means Alloy cannot reach Telopi, often because a
+      firewall blocks HTTPS.
     language: bash
     code: |
       echo "Alloy sends once a minute; checking two minutes after it is rolled out."
-      kubectl --namespace telopi rollout status deployment/alloy --timeout=5m && sleep 120 && {
+      kubectl --namespace telopi rollout status deployment/alloy --timeout=5m && sleep 45 && {
+        before="$(kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' | grep -E '^(prometheus_remote_storage|loki_write)_')"
+        sleep 75
         kubectl --namespace telopi logs deployment/alloy -c alloy --since=5m | grep -E "level=error|HTTP status 40[13]|Failed to send batch|error sending batch" || echo "Alloy's log shows no error."
-        kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3' |
+        { echo "$before"; echo NOW; kubectl --namespace telopi exec deployment/alloy -c alloy -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345; printf "GET /metrics HTTP/1.0\r\n\r\n" >&3; cat <&3'; } |
         awk '
-          /^prometheus_remote_storage_samples_total[{].*remote_write[.]kubernetes"/ { seen = 1; sent += $NF }
+          /^NOW$/ { seen0 = seen; total0 = total; sent0 = sent; failed0 = failed; ended0 = ended; logs0 = logs; lost0 = lost; seen = total = sent = failed = pending = ended = nodes = logs = lost = 0 }
+          /^prometheus_remote_storage_samples_total[{].*remote_write[.]kubernetes"/ { seen = 1; total += $NF; sent += $NF }
           /^prometheus_remote_storage_samples_retried_total[{].*remote_write[.]kubernetes"/ { sent -= $NF }
           /^prometheus_remote_storage_samples_failed_total[{].*remote_write[.]kubernetes"/ { sent -= $NF; failed += $NF }
           /^prometheus_remote_storage_samples_pending[{].*remote_write[.]kubernetes"/ { pending += $NF }
           /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds[{].*remote_write[.]kubernetes"/ { ended += $NF }
           /^alloy_prometheus_relabel_metrics_written[{].*relabel[.]kubernetes_cadvisor"/ { nodes += $NF }
           /^loki_write_sent_entries_total[{]/ { logs += $NF }
+          /^loki_write_(dropped_entries|batch_retries)_total[{]/ { lost += $NF }
           END {
+            if (total < total0) sent0 = failed0 = ended0 = logs0 = lost0 = 0
+            stuck = (ended == ended0 || sent - sent0 <= failed - failed0)
             if (ended == 0 || (sent <= failed && sent <= pending)) sent = 0
-            if (seen == 0) print "COULD NOT CHECK: Alloy does not answer. Look at See it arrive, on Connect in the portal."
+            if (seen == 0 || seen0 == 0) print "COULD NOT CHECK: Alloy did not answer. Run this step again. The same again? Look at See it arrive, on Connect in the portal."
             else if (logs <= 0 && (sent <= 0 || nodes <= 0)) print "NOTHING HAS REACHED TELOPI. An error above is the reason. No error? Then Alloy cannot read your cluster: check that the pods in kube-system run, then run every step again."
             else if (sent <= 0) print "ONLY PART HAS REACHED TELOPI: logs, but no metrics. An error above is the reason. No error? Run every step again."
+            else if (stuck) printf "SENDING TO TELOPI FAILS just now. An error above is the reason. No error? Run this step again. Telopi has %d metric values from before.\n", sent
             else if (nodes <= 0) print "ONLY PART HAS REACHED TELOPI: no container metrics. Run the step Install Alloy again, then this one."
             else if (logs <= 0) print "ONLY PART HAS REACHED TELOPI: metrics, but no logs. Fine if your pods wrote none in the last hour; if they did, see the errors above."
+            else if (lost > lost0 && logs <= logs0) printf "SENDING LOGS TO TELOPI FAILS just now; metrics arrive. An error above is the reason. Telopi has %d log lines from before.\n", logs
             else printf "Telopi has received your data: %d metric values and %d log lines since Alloy started.\n", sent, logs
           }'
       }

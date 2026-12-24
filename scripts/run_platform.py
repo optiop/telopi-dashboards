@@ -8,10 +8,11 @@ folder; kubernetes: on the current kubectl context, which must be a kind cluster
 two labels .github/workflows/platforms.yml gives them. Needs Docker and
 PyYAML. Each step runs in bash with a terminal, where the password is typed when it asks.
 
-Four rounds, since customers mistype, change their minds and sit behind firewalls:
+These rounds, since customers mistype, change their minds and sit behind firewalls:
   1. a wrong password: the check step must show the 401;
   2. every step again with the right one: the check must show no error, and the data must arrive;
   3. every step again with another environment's name: the data must arrive under that name;
+     then this receiver refuses everything: the check alone must say that sending fails now;
   4. every step again with an address nothing answers: the check must say that sending fails.
 The password must never show in the terminal, and must be in no file or command it does not belong in.
 """
@@ -58,6 +59,7 @@ IMAGES = {
 }
 # What the check step says at its end.
 NOTHING, ARRIVED = "NOTHING HAS REACHED TELOPI", r"^Telopi has received your data: [1-9]"
+FAILS = "SENDING TO TELOPI FAILS just now"
 problems, received = [], []
 
 
@@ -73,11 +75,14 @@ def run(*cmd, check=True, **kw):
 class Receiver(http.server.BaseHTTPRequestHandler):
     """The ingest address: 401 for a wrong key; metrics go to Prometheus, logs are only counted."""
     protocol_version = "HTTP/1.1"
+    refuse = None  # a status to give to everything, as when Telopi stops taking data
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         want = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-        if self.headers.get("Authorization") != want:
+        if Receiver.refuse:
+            code = Receiver.refuse
+        elif self.headers.get("Authorization") != want:
             code = 401
         elif self.path == "/c-test/mimir/api/v1/push":
             keep = {k: v for k, v in self.headers.items() if k.lower().startswith(("content-", "x-prometheus"))
@@ -236,17 +241,23 @@ class Platform:
                 if PASSWORD in run("kubectl", "-n", "telopi", "get", kind, "-o", "yaml").stdout:
                     problem(f"the password is in a {kind}")
 
-    def explain(self):
-        """After a failure: is the test cluster itself broken? Its pods, and what kube-proxy says."""
-        if self.id != "kubernetes":
-            return
-        for cmd in (["get", "pods", "-A", "-o", "wide"], ["get", "events", "-A", "--field-selector", "type=Warning"],
-                    ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix"],
-                    ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix", "--previous"],
-                    ["-n", "telopi", "logs", "deployment/alloy", "-c", "alloy", "--tail", "40"]):
-            print(f"== kubectl {' '.join(cmd)}", flush=True)
-            r = run("kubectl", "--request-timeout=20s", *cmd, check=False)
-            print("\n".join("    " + line[:300] for line in (r.stdout + r.stderr).replace(PASSWORD, "********").splitlines()[-60:]), flush=True)
+    def explain(self, name="alloy"):
+        """After a failure: what the Alloy of that name logs, and whether the test cluster itself is broken."""
+        folder = str(self.cwd(self.dir))
+        commands = {
+            "linux": [["docker", "exec", MACHINE, "systemctl", "status", name, "--no-pager", "-n", "0"],
+                      ["docker", "exec", MACHINE, "journalctl", "-u", name, "--no-pager", "-n", "40"]],
+            "docker": [["docker", "compose", "ps", "-a"], ["docker", "compose", "logs", "--no-color", "--tail", "40", name]],
+            "kubernetes": [["kubectl", "--request-timeout=20s", *c] for c in (
+                ["get", "pods", "-A", "-o", "wide"], ["get", "events", "-A", "--field-selector", "type=Warning"],
+                ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix"],
+                ["-n", "kube-system", "logs", "-l", "k8s-app=kube-proxy", "--tail", "40", "--prefix", "--previous"],
+                ["-n", "telopi", "logs", f"deployment/{name}", "-c", "alloy", "--tail", "40"])]}[self.id]
+        for cmd in commands:
+            print(f"== {' '.join(cmd)}", flush=True)
+            r = run(*cmd, check=False, cwd=folder)
+            text = (r.stdout + r.stderr).replace(PASSWORD, "********").replace(WRONG, "********")
+            print("\n".join("    " + line[:300] for line in text.splitlines()[-60:]), flush=True)
 
     def stop(self):
         if self.id == "linux":
@@ -294,6 +305,13 @@ def main():
         platform.round(SECOND, PASSWORD, check=False)
         if missing := arrived(platform.metrics, SECOND):
             problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
+
+        print("Round 3a: the check alone, while Telopi refuses what it took before", flush=True)
+        Receiver.refuse = 401
+        text = platform.round(SECOND, PASSWORD, only_check=True)
+        Receiver.refuse = None
+        if "HTTP status 401" not in text or FAILS not in text or re.search(ARRIVED, text, re.M):
+            problem("the check step does not say that sending fails now, after data arrived")
 
         if platform.id == "kubernetes":
             print("Round 3b: the check alone, while Alloy cannot reach the cluster it should read", flush=True)
