@@ -10,7 +10,8 @@ this checks that the rest still arrives. It takes the commands from integrations
   2. Kafka's code in one Alloy with other code, as the guide forbids: Alloy must not start.
      If it does one day, the second Alloy is not needed any more;
   3. the guide's again with Kafka's address: the check must say all is well, and Kafka's metrics arrive;
-     then Kafka stops: the check alone must say that Kafka cannot be read any more;
+     then Kafka stops: the check alone must say that Kafka cannot be read any more, and once Kafka is back,
+     that all is well again; then this receiver refuses everything: it must say that sending fails now;
   4. Kafka's address, and one for Telopi that nothing answers: the check must say that nothing arrived.
 Needs what run_platform.py needs, and starts a throwaway Kafka in Docker.
 """
@@ -157,6 +158,18 @@ def main():
         rp.run("docker", "rm", "-f", KAFKA)
         start_kafka(rp.address())
 
+        print("Round 3c: the check alone, after Kafka is back", flush=True)
+        text = guide(platform, f"{rp.address()}:9092", only_check=True)
+        if UNREAD in text or not re.search(ARRIVED, text, re.M):
+            rp.problem("the check still says that Kafka cannot be read, though it is back")
+
+        print("Round 3d: the check alone, while Telopi refuses what it took before", flush=True)
+        rp.Receiver.refuse = 429
+        text = guide(platform, f"{rp.address()}:9092", only_check=True)
+        rp.Receiver.refuse = None
+        if "HTTP status 429" not in text or rp.FAILS not in text or re.search(ARRIVED, text, re.M):
+            rp.problem("the check does not say that sending fails now, after data arrived")
+
         print("Round 4: Kafka is there, Telopi is not", flush=True)
         platform.ingest = f"http://{rp.address()}:1/c-test"
         text = guide(platform, f"{rp.address()}:9092")
@@ -164,7 +177,7 @@ def main():
             rp.problem("the check does not say that nothing about Kafka reached Telopi")
     finally:
         if rp.problems or sys.exc_info()[0]:
-            platform.explain()
+            platform.explain("telopi-kafka" if platform.id == "linux" else "alloy-kafka")
         platform.stop()
         rp.run("docker", "rm", "-f", rp.PROMETHEUS, KAFKA, f"{KAFKA}-one", check=False)
     print(f"kafka on {sys.argv[1]}: {len(rp.problems)} problems, {len(rp.received)} requests received")
