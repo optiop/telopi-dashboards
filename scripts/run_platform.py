@@ -75,8 +75,9 @@ prometheus.remote_write "added" {
     url = "INGEST/mimir/api/v1/push"
 
     basic_auth {
+      password = sys.env("TELOPI_PASSWORD") // the key's
+
       username = "c-test-before"
-      password = sys.env("TELOPI_PASSWORD")
     }
   }
 }
@@ -245,6 +246,9 @@ class Platform:
             run(*kubectl, "create", "secret", "generic", "added", "--from-literal=ADDED_NAME=added")
             run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values",
                 "--set", "alloy.envFrom[0].secretRef.name=telopi-alloy", "--set", "alloy.envFrom[1].secretRef.name=added")
+            # Then a change that the cluster refuses: the steps must not use it again.
+            if run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values", "--set", "service.type=Nonsense", check=False).returncode == 0:
+                problem("the change of Alloy that should fail did not")
 
     def cwd(self, default):
         file = self.dir / "pwd"
@@ -333,6 +337,10 @@ def main():
     try:
         platform.start()
 
+        # Debian and Ubuntu have mawk, which merges the configuration here; the images above must keep it so.
+        if platform.target == "linux-apt" and "mawk" not in run("docker", "exec", MACHINE, "sh", "-c", 'readlink -f "$(command -v awk)"').stdout:
+            problem("awk on this machine is not mawk")
+
         print("Round 1: a wrong password", flush=True)
         text = platform.round(FIRST, WRONG)
         if "WRONG KEY" not in platform.said or "Telopi takes your key" in platform.said:
@@ -362,6 +370,8 @@ def main():
             problem("what the customer added to Alloy does not arrive after the steps ran again")
         if platform.id == "kubernetes" and not run("kubectl", "-n", "telopi", "get", "secret", "telopi-alloy", "-o", "jsonpath={.data.OTHER}").stdout:
             problem("another entry of the Secret telopi-alloy is gone after the steps ran again")
+        if platform.id == "kubernetes" and "the last that worked" not in platform.said:
+            problem("the steps do not say that they left out the settings that failed")
         if "stays: added." not in platform.said or "config.alloy.before-" not in platform.said:
             problem("the steps do not say that what the customer added stays, and where the files from before are")
 

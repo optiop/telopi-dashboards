@@ -9,6 +9,7 @@ import os
 import pathlib
 import pty
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,11 @@ case "$name" in
     printf %s "${!n}"; [ "${!n}" != 000 ] ;;
   gpg) cat > /dev/null ;;
   helm)
-    case "$1" in get) [ ! -e "$FAKES/values.yaml" ] || cat "$FAKES/values.yaml" ;; upgrade) case "$*" in *"-f -"*) cat > "$FAKES/values-used.yaml" ;; esac ;; esac ;;
+    case "$1" in
+      history) cat "$FAKES/history.json" 2>/dev/null || { echo "Error: release: not found" >&2; exit 1; } ;;
+      get) case "$*" in *"--revision 1 "*) cat "$FAKES/values.yaml" ;; *) cat "$FAKES/values-failed.yaml" ;; esac ;;
+      upgrade) case "$*" in *"-f -"*) cat > "$FAKES/values-used.yaml" ;; esac ;;
+    esac ;;
   kubectl)
     case "$*" in *"-f -"*) cat > "$FAKES/applied" ;; *"--patch-file /dev/stdin"*) cat > "$FAKES/patch" ;; *"--from-env-file=/dev/stdin"*) cat > "$FAKES/secret" ;; esac
     case "$*" in *"get configmap telopi-alloy "*) cat "$FAKES/cluster.alloy" 2>/dev/null ;; *"get configmap telopi-alloy-kafka "*) cat "$FAKES/cluster-kafka.alloy" 2>/dev/null ;;
@@ -257,6 +262,122 @@ prometheus.scrape "default" {
         self.assertNotIn("c-before", new)
         self.assertEqual(new.count('url = "https://ingest.example/c-test/mimir/api/v1/push"'), 2)
 
+    def sends(self, name, *lines):
+        """A block that a customer added, with these lines where the username and password are."""
+        return (f'prometheus.remote_write "{name}" {{\n  endpoint {{\n    url = "https://else.example/push"\n\n    basic_auth {{\n'
+                + "".join(f"      {line}\n" if line else "\n" for line in lines) + "    }\n  }\n}\n")
+
+    def added(self, *blocks, before=True):
+        """What the step makes of these blocks, beside Telopi's own; and what it says."""
+        mine, machines = "\n".join(blocks), snippet("machines")
+        text, _, files, _ = self.linux_again(mine + "\n" + machines if before else machines + "\n" + mine)
+        return files[self.CONFIG], text
+
+    OURS, NAME = 'password = sys.env("TELOPI_PASSWORD")', 'username = "c-test-old"'
+
+    def test_only_what_uses_the_new_password_gets_the_username(self):
+        for password in ('sys.env("TELOPI_PASSWORD_STAGE")', 'sys.env("MYSQL_TELOPI_PASSWORD")', '"TELOPI_PASSWORD"',
+                         'sys.env("OTHER") // not sys.env("TELOPI_PASSWORD")'):
+            with self.subTest(password):
+                block = self.sends("other", self.NAME, "password = " + password)
+                new, text = self.added(block)
+                self.assertIn(block, new)
+                self.assertNotIn("Look at", text)
+
+    def test_a_username_that_is_no_plain_text_stays_and_is_named(self):
+        for username in ('sys.env("X")', 'coalesce(sys.env("X"), "c-test-old")', 'local.file.user.content', '"c-" + "test-old"'):
+            with self.subTest(username):
+                block = self.sends("other", "username = " + username, self.OURS)
+                new, text = self.added(block)
+                self.assertIn(block, new)
+                self.assertRegex(text, "(?m)^Look at other there: .* It must be c-test-a1b2c3[.]$")
+
+    def test_the_username_changes_wherever_it_stands_in_its_block(self):
+        for lines in ((self.OURS, self.NAME), (self.NAME, "", self.OURS), (self.NAME, "// a comment", self.OURS), (self.OURS, "// }", "", self.NAME),
+                      (self.NAME + " // mine", "/* a { comment */", 'password=sys.env( "TELOPI_PASSWORD" ) // the key')):
+            with self.subTest(lines):
+                block = self.sends("other", *lines)
+                new, text = self.added(block)
+                self.assertIn(block.replace("c-test-old", "c-test-a1b2c3"), new)
+                self.assertNotIn("Look at", text)
+        two = self.sends("two", self.NAME, self.OURS) + "\n" + self.sends("three", self.NAME, 'password = sys.env("OTHER")')
+        self.assertIn(self.sends("two", 'username = "c-test-a1b2c3"', self.OURS) + "\n" + self.sends("three", self.NAME, 'password = sys.env("OTHER")'), self.added(two)[0])
+
+    def test_the_end_of_telopis_blocks_is_found(self):
+        """However Telopi's own blocks were written, what stands below them stays."""
+        machines, mine = snippet("machines"), snippet("mysql")
+        exporter = re.search(r'(?ms)^prometheus.exporter.unix "machines" \{.*?^\}\n', machines)[0]
+        for name, own in {"a comment after it": 'prometheus.exporter.unix "machines" {} // mine\n', "one line": 'prometheus.exporter.unix "machines" { }\n',
+                          "indented": exporter.replace("\n}\n", "\n  }\n"), "after an attribute": exporter.replace("\n}\n", " }\n"),
+                          "spaces": exporter.replace(' "machines" {', '   "machines"{'),
+                          "braces in texts": 'prometheus.exporter.unix "machines" {\n  rootfs_path = "}{{" // {\n  /* {\n} */\n  procfs_path = `\n}{\n`\n}\n'}.items():
+            for end in ("\n", "\r\n"):
+                with self.subTest(name, end=end):
+                    config = (own + "\n" + mine + "\n" + machines.replace(exporter, "")).replace("\n", end)
+                    here = self.merge(config)
+                    self.assertEqual(here[0], 0, here[2])
+                    self.assertEqual(here[1], self.machines() + "\n" + mine.replace("c-test-old", "c-test-a1b2c3").replace("\n", end))
+
+    def test_what_looks_like_telopis_block_inside_another_stays(self):
+        for own in ('declare "mine" {\n  prometheus.scrape "machines" {\n    targets = []\n  }\n\n  // inside\n}\n',
+                    'local.file "mine" {\n  filename = `\nprometheus.scrape "machines" {\n\n// a\n`\n}\n', '/*\nprometheus.scrape "machines" {\n\n// a\n*/\nlogging {\n  level = "warn"\n}\n'):
+            with self.subTest(own):
+                for before in (True, False):
+                    self.assertIn(own, self.added(own, before=before)[0])
+
+    def test_a_configuration_that_cannot_be_read_stays_as_it_is(self):
+        machines, mine = snippet("machines"), snippet("mysql")
+        bad = {"never closes": machines.replace("\n}\n", "\n", 1) + "\n" + mine, "closes too often": machines + "}\n" + mine, "a text without its end": machines + 'x "y" {\n  a = "b\n}\n' + mine,
+               "a comment without its end": machines + "/* a\n" + mine, "a raw text without its end": machines + 'x "y" {\n  a = `b\n}\n' + mine,
+               "two on a line": machines.rstrip("\n") + " logging {\n}\n" + mine}
+        for name, config in bad.items():
+            with self.subTest(name):
+                text, calls, files, _ = self.linux_again(config)
+                self.assertTrue(text.strip().splitlines()[-1].startswith("STOPPED: your configuration was not changed."), text)
+                self.assertRegex(text, "(?m)^In .*config.alloy, (line [0-9]+: |the block .* does not end[.]$)")
+                self.assertEqual(files, {self.CONFIG: config, self.SETTINGS: self.OLD_SETTINGS})
+                self.assertNotIn("systemctl", calls)
+        name = "never closes"
+        text, files = self.docker_again({"config.alloy": bad[name]})
+        self.assertIn("STOPPED", text.strip().splitlines()[-1])
+        self.assertEqual(files, {"config.alloy": bad[name]})
+        text, calls, files = self.kubernetes_again(snippet("kubernetes").replace("\n}\n", "\n", 1) + "\n" + mine)
+        self.assertIn("STOPPED", text.strip().splitlines()[-1])
+        self.assertEqual(files, {})
+        self.assertNotIn("apply", calls)
+
+    def merge(self, old, awk="awk", name="machines"):
+        """(status, the merged configuration, the messages) of the steps' merge alone, byte for byte."""
+        program = re.search(r"merged=\"\$\(awk [^\n]*?'\n(.*?)' pass=1", code("linux", TITLES["linux"]), re.S)[1]
+        with tempfile.TemporaryDirectory() as d:
+            for file, text in (("new", snippet(name, USERNAME="c-test-a1b2c3")), ("old", old + "\n")):
+                (pathlib.Path(d) / file).write_bytes(text.encode())
+            r = subprocess.run([awk, "-v", "user=c-test-a1b2c3", "-v", "address=https://ingest.example/c-test", "-v", "file=config.alloy", program,
+                                "pass=1", f"{d}/new", "pass=2", f"{d}/old", "pass=3", f"{d}/old"], capture_output=True)
+            return r.returncode, r.stdout.decode(), r.stderr.decode()
+
+    def test_every_awk_merges_alike(self):
+        """Debian and Ubuntu have mawk, Red Hat gawk, a Mac its own; the check on GitHub needs the first two (AWKS)."""
+        need = os.environ.get("AWKS", "").split()
+        awks = [a for a in ("awk", "mawk", "gawk", "original-awk") if shutil.which(a)]
+        self.assertFalse(set(need) - set(awks), "not on this machine")
+        everything = [snippet(d.name) for d in sorted((ROOT / "integrations").iterdir()) if (d / "alloy.alloy").is_file() and d.name not in ("machines", "kubernetes")]
+        ü = '// Zürich „a"\n' + self.sends("ü", "/* ü */ " + self.OURS, "/* „ü" + '" */ ' + self.NAME)
+        for name, rule in (("machines", ""), ("kubernetes", self.RULE)):
+            ours = snippet(name).replace('\n}\n\nloki.source.kubernetes "kubernetes_logs"', "\n" + rule + '}\n\nloki.source.kubernetes "kubernetes_logs"')
+            for old in ("", ours, ours + "\n" + "\n".join(everything) + ü, (ü + "\n".join(everything) + "\n" + ours).replace("\n", "\r\n"), ours + "}"):
+                results = {a: self.merge(old, a, name) for a in awks}
+                for a in awks:
+                    self.assertEqual(results[a], results["awk"], a)
+                if old.endswith("}"):
+                    self.assertEqual(results["awk"][:2], (1, ""))
+                    continue
+                self.assertEqual(results["awk"][0], 0)
+                self.assertNotIn("c-test-old", results["awk"][1])
+                self.assertEqual("secret-things" in results["awk"][1], bool(rule and old))
+                for block in (*everything, ü) if ü.strip() in old.replace("\r", "") else ():
+                    self.assertIn(block.replace("c-test-old", "c-test-a1b2c3").strip(), results["awk"][1].replace("\r", ""))
+
     def test_linux_keeps_other_settings(self):
         mine = 'CONFIG_FILE=/etc/alloy/\nCUSTOM_ARGS="--stability.level=experimental"\nRESTART_ON_UPGRADE=false\n'
         self.assertEqual(self.linux_again(snippet("machines"), mine)[2][self.SETTINGS], mine + f"TELOPI_PASSWORD='{KEY}'\n")
@@ -403,12 +524,42 @@ prometheus.scrape "default" {
         self.assertNotIn("patch", calls)
         self.assertIn("STOPPED: the Secret was not written", self.run_step("kubernetes", files={"has-secret": ""}, fail="kubectl:--namespace")[0])
 
+    VALUES = "alloy:\n  envFrom:\n  - secretRef:\n      name: telopi-alloy\n  - secretRef:\n      name: mine\n"
+
+    def install_alloy(self, *revisions, **more):
+        """Kubernetes' step Install Alloy, when Helm knows these revisions' states. The last one's values are bad unless it is the first."""
+        history = "[" + ",".join(f'{{"revision":{i},"updated":"2026-12-25T01:02:03Z","status":"{s}","chart":"alloy-1.5.0","app_version":"v1.12.0","description":"failed: {{\\"status\\":\\"deployed\\"}} x"}}'
+                                 for i, s in enumerate(revisions, 1)) + "]\n"
+        files = {"history.json": history, "values.yaml": self.VALUES, "values-failed.yaml": "controller:\n  replicas: -1\n"} if revisions else {}
+        text, calls, here = self.run_step("kubernetes", title="Install Alloy", files=files, **more)
+        used = here / "values-used.yaml"
+        return text, calls, used.read_text().strip() if used.exists() else None
+
     def test_kubernetes_helm_keeps_the_customers_values(self):
-        mine = "alloy:\n  envFrom:\n  - secretRef:\n      name: telopi-alloy\n  - secretRef:\n      name: mine\n"
-        self.assertEqual((self.run_step("kubernetes", title="Install Alloy", files={"values.yaml": mine})[2] / "values-used.yaml").read_text(), mine)
-        text, _, here = self.run_step("kubernetes", title="Install Alloy", fail="helm:get")  # not installed yet
-        self.assertEqual((here / "values-used.yaml").read_text(), "")
+        text, _, used = self.install_alloy("deployed")
+        self.assertEqual(used, self.VALUES.strip())
         self.assertEqual(text.strip(), "Done. Go on with the next step.")
+        text, _, used = self.install_alloy()  # not installed yet
+        self.assertEqual((text.strip(), used), ("Done. Go on with the next step.", ""))
+
+    def test_kubernetes_helm_stops_when_it_cannot_read_the_values(self):
+        for fail in ("helm:get", "helm:history"):
+            with self.subTest(fail):
+                text, calls, used = self.install_alloy("deployed", fail=fail)
+                self.assertTrue(text.strip().splitlines()[-1].startswith("STOPPED: "), text)
+                self.assertIn(f"E: {fail.replace(':', ' ')} failed", text)
+                self.assertNotRegex(calls, "helm upgrade|kubectl")
+                self.assertIsNone(used)
+
+    def test_kubernetes_helm_uses_the_last_values_that_worked(self):
+        for states in (("deployed", "failed"), ("deployed", "failed", "failed"), ("deployed", "pending-upgrade")):
+            with self.subTest(states):
+                text, _, used = self.install_alloy(*states)
+                self.assertEqual(used, self.VALUES.strip())
+                self.assertIn(f"version {len(states)}, did not finish. This step uses your settings from version 1,", text)
+        text, _, used = self.install_alloy("failed")
+        self.assertEqual(used, "")
+        self.assertIn("starts with no settings of yours", text)
 
     def test_kafkas_own_alloy_needs_the_new_key(self):
         for user, says in (("c-test-old", True), ("c-test-a1b2c3", False)):
