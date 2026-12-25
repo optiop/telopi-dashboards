@@ -46,7 +46,7 @@ PROMETHEUS = "telopi-steps-prometheus"
 MACHINE = "telopi-steps-machine"
 NODE = ["node_uname_info", "node_cpu_seconds_total", "node_load1", "node_memory_MemAvailable_bytes",
         "node_filesystem_avail_bytes", "node_network_receive_bytes_total"]
-KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas", "container_memory_working_set_bytes",
+KUBE = ["kube_node_info", "kube_pod_info", "kube_deployment_status_replicas_available", "container_memory_working_set_bytes",
         "container_cpu_usage_seconds_total",
         # The server type and region, which platforms.yml gives kind's node.
         'kube_node_labels{label_node_kubernetes_io_instance_type="kind",label_topology_kubernetes_io_region="local"}']
@@ -201,14 +201,14 @@ class Platform:
             code = code.replace("${" + name + "}", value)
         return code
 
-    def round(self, environment, password, check=True, only_check=False):
+    def round(self, environment, password, check=True, only_check=False, only=None):
         """Every step in order, in one terminal's folder; the output of the last, the check."""
         cwd, text, self.said = self.dir, "", ""
         for i, step in enumerate(self.steps, 1):
             last = i == len(self.steps)
             if last and not check:
                 break
-            if only_check and not last:
+            if only_check and not last or only and step["title"] != only:
                 continue
             print(f"  step {i}: {step['title']}", flush=True)
             code = self.fill(step["code"], environment)
@@ -246,9 +246,55 @@ class Platform:
             run(*kubectl, "create", "secret", "generic", "added", "--from-literal=ADDED_NAME=added")
             run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values",
                 "--set", "alloy.envFrom[0].secretRef.name=telopi-alloy", "--set", "alloy.envFrom[1].secretRef.name=added")
-            # Then a change that the cluster refuses: the steps must not use it again.
-            if run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values", "--set", "service.type=Nonsense", check=False).returncode == 0:
-                problem("the change of Alloy that should fail did not")
+            # Then a change that fails and a rollback that fails: the version before them stays "deployed".
+            self.good = self.helm("--set", "service.type=ClusterIP")
+            self.helm_fails()
+            if self.helm_states()[self.good] != "deployed":
+                problem(f"Helm no longer calls version {self.good} deployed: {self.helm_states()}")
+
+    HELM = ["helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values"]
+
+    def helm_states(self):
+        """Each version of Alloy that Helm knows, and its status."""
+        return {r["revision"]: r["status"] for r in json.loads(run("helm", "history", "alloy", "--namespace", "telopi", "-o", "json").stdout)}
+
+    def helm(self, *change):
+        """A change of the chart's settings that works; its version."""
+        run(*self.HELM, *change)
+        return max(self.helm_states())
+
+    def helm_fails(self):
+        """A change that the cluster refuses, and a rollback to it, which it refuses too."""
+        for command in (lambda: [*self.HELM, "--set", "service.type=Nonsense"], lambda: ["helm", "rollback", "alloy", str(max(self.helm_states())), "--namespace", "telopi"]):
+            before = max(self.helm_states())
+            run(*command(), check=False)
+            if (states := self.helm_states()).get(before + 1) != "failed":
+                problem(f"the change of Alloy that should fail did not: {states}")
+
+    def helm_rollbacks(self):
+        """After a rollback that failed on a version that worked, Helm calls none deployed. The step must still find it."""
+        for more in (False, True):
+            run(*self.HELM, "--set", "service.type=Nonsense", check=False)
+            bad = max(self.helm_states())
+            self.good = self.helm("--set", "service.type=ClusterIP")
+            run("helm", "rollback", "alloy", str(bad), "--namespace", "telopi", check=False)
+            if more:  # now the last superseded version is one that failed
+                self.helm_fails()
+            states = self.helm_states()
+            print(f"  Helm's versions: {states}", flush=True)
+            if "deployed" in states.values() or states[self.good] != "superseded" or more and states[max(states) - 1] != "superseded":
+                problem(f"Helm does not say what this test is about: {states}")
+            self.round(SECOND, PASSWORD, only="Install Alloy")
+            self.helm_kept()
+
+    def helm_kept(self):
+        """The step has installed Alloy with the settings of the last version that worked."""
+        values = run("helm", "get", "values", "alloy", "--namespace", "telopi").stdout
+        states = self.helm_states()
+        if f"your settings from version {self.good}, the last that worked" not in self.said or states[max(states)] != "deployed":
+            problem(f"the step did not use version {self.good}, the last that worked: {states}")
+        if "name: added" not in values or "Nonsense" in values:
+            problem("the customer's settings of the chart are not those that worked")
 
     def cwd(self, default):
         file = self.dir / "pwd"
@@ -370,8 +416,8 @@ def main():
             problem("what the customer added to Alloy does not arrive after the steps ran again")
         if platform.id == "kubernetes" and not run("kubectl", "-n", "telopi", "get", "secret", "telopi-alloy", "-o", "jsonpath={.data.OTHER}").stdout:
             problem("another entry of the Secret telopi-alloy is gone after the steps ran again")
-        if platform.id == "kubernetes" and "the last that worked" not in platform.said:
-            problem("the steps do not say that they left out the settings that failed")
+        if platform.id == "kubernetes":
+            platform.helm_kept()
         if "stays: added." not in platform.said or "config.alloy.before-" not in platform.said:
             problem("the steps do not say that what the customer added stays, and where the files from before are")
 
@@ -397,6 +443,10 @@ def main():
         text = platform.round(SECOND, PASSWORD)
         if not re.search("Failed to send batch|error sending batch", text) or NOTHING not in text:
             problem("the check step does not show that Alloy cannot reach the address, and that nothing arrived")
+
+        if platform.id == "kubernetes":
+            print("Round 5: the step Install Alloy, after rollbacks that failed", flush=True)
+            platform.helm_rollbacks()
 
         if wrong := sorted({(p, c) for p, c, _ in received if c not in (200, 204, 401)}):
             problem(f"the receiver answered {wrong}")

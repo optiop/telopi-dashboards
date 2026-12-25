@@ -113,9 +113,10 @@ leave()
 
 
 def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0, logs=None, lost=0,
-            begun=None, answers=None, start="1.79999e+09"):
+            begun=None, answers=None, start="1.79999e+09", workloads=None):
     """Alloy's own page of counts, as its version 1.23 writes them. ended: when the last batch did.
-    begun: batches of logs; answers: {status: attempts}, with -1 for no answer. start: when Alloy started."""
+    begun: batches of logs; answers: {status: attempts}, with -1 for no answer. start: when Alloy started.
+    nodes and workloads: values from cAdvisor and from kube-state-metrics; "none": Alloy has no such list."""
     at = f'component_id="prometheus.remote_write.{which}",component_path="/",remote_name="a1",url="https://x/push"'
     out = ["HTTP/1.0 200 OK\r", "\r", f"process_start_time_seconds {start}", "# TYPE prometheus_remote_storage_samples_total counter"]
     out += [f"prometheus_remote_storage_samples_{k}{{{at}}} {v}" for k, v in
@@ -123,7 +124,8 @@ def numbers(which, total=0, retried=0, failed=0, pending=0, ended=True, nodes=0,
     out.append(f"prometheus_remote_storage_queue_highest_sent_timestamp_seconds{{{at}}} {ended if ended > 1 else '1.800000075e+09' if ended else 0}")
     if which == "kubernetes":
         out += [f'alloy_prometheus_relabel_metrics_written{{component_id="prometheus.relabel.{c}",component_path="/"}} {v}'
-                for c, v in {"kubernetes_cadvisor": nodes, "kubernetes_kubelet": 0}.items()]
+                for c, v in {"kubernetes_cadvisor": nodes, "kubernetes_kubelet": 0,
+                             "kubernetes_state": nodes if workloads is None else workloads}.items() if v != "none"]
     if logs is not None:
         out.append(f'loki_write_sent_entries_total{{component_id="loki.write.kubernetes",host="x"}} {logs}')
         out.append(f'loki_write_dropped_entries_total{{component_id="loki.write.kubernetes",host="x",reason="ingester_error"}} {lost}')
@@ -302,8 +304,13 @@ class LastStep(unittest.TestCase):
     def test_a_cluster_that_only_sends_that_its_targets_are_down(self):
         self.says(self.step("kubernetes", {"total": 20, "logs": 0}), NOTHING)
 
+    def test_a_configuration_from_before_the_list_of_kube_state_metrics(self):
+        self.says(self.step("kubernetes", {"total": 5000, "nodes": 900, "workloads": "none", "logs": 9}), ARRIVED)
+
     def test_a_part_that_is_missing_is_named(self):
-        for counts, part in (({"nodes": 0, "logs": 9}, "no container metrics"), ({"nodes": 900, "logs": 0}, "metrics, but no logs"),
+        for counts, part in (({"nodes": 0, "workloads": 700, "logs": 9}, "no container metrics"),
+                             ({"nodes": 900, "workloads": 0, "logs": 9}, "Install kube-state-metrics again"),
+                             ({"nodes": 0, "workloads": 700, "logs": 0}, "no container metrics"), ({"nodes": 900, "logs": 0}, "metrics, but no logs"),
                              ({"failed": 5000, "nodes": 900, "logs": 500}, "logs, but no metrics")):
             self.says(self.step("kubernetes", {"total": 5000, **counts}), PART, part)
 

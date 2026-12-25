@@ -138,7 +138,28 @@ steps:
           } else if (uses[level] && told[name]++ == 0) unsure = unsure ", " label
           uses[level] = right[level] = at[level] = 0
         }
-        BEGIN { tick = sprintf("%c", 96) }
+        # Of the comment just above a block of Telopi, or above its whole part, only the lines of Telopi go.
+        function tidy(   i, l, n, went) {
+          n = above - 1
+          for (i = above; i <= kept; i++) {
+            l = keep[i]; sub(/\r$/, "", l)
+            went = (l in known && (went || l ~ /[a-z]/))
+            if (went == 0) keep[++n] = keep[i]
+          }
+          left = (n >= above); kept = n; above = 0
+        }
+        BEGIN {
+          tick = sprintf("%c", 96)
+          # Lines of the older versions, which the new part has no more.
+          i = split( \
+            "// Alloy reaches the kubelets through the Kubernetes API, so its service\n" \
+            "// account needs nodes/metrics, which the Grafana Alloy chart\047s role gives, and\n" \
+            "// an Alloy that runs in the cluster, sent to your Telopi stack every minute.\n" \
+            "// is your ingest key\047s, read from the environment variable TELOPI_PASSWORD.\n" \
+            "// nodes/proxy, which the telopi-alloy-kubelet ClusterRole adds. The password\n" \
+            "// account may get nodes/proxy and nodes/metrics. The password is your ingest\n", word, "\n")
+          for (; i > 1; i--) known[word[i - 1]] = 1
+        }
         FNR == 1 {
           if (depth || long) bad = "In " (pass == 2 ? "the code of this step" : file) ", the block " name " does not end."
           depth = item = 0; long = ""
@@ -146,9 +167,9 @@ steps:
         bad { exit }
         {
           line = $0; sub(/\r$/, "", line)
-          start = depth; within = long; scan()
+          start = depth; within = long; first = 0; scan()
           if (item == 0 && mask ~ /[^ \t]/) {
-            item = 1; closed = 0; name = label = "of line " FNR
+            item = first = 1; closed = 0; name = label = "of line " FNR
             if (match(bare, /^[ \t]*[A-Za-z_][A-Za-z0-9_.]*[ \t]*("[^"]*")?[ \t]*[{]/)) {
               name = substr(bare, 1, RLENGTH - 1); gsub(/[ \t]/, "", name); label = name
               if (split(name, word, "\"") > 1) label = word[2]
@@ -170,18 +191,18 @@ steps:
             if (plain !~ /"__meta_kubernetes_namespace"/ || plain !~ /"(drop|keep)"/) rule = ""
           }
         }
-        pass == 1 { new[++lines] = $0; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
+        pass == 1 { new[++lines] = $0; if ($0 ~ /^\/\//) known[$0] = 1; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
         pass == 2 {
           if (mine && bare ~ /^[ \t]*url[ \t]*=/ && match(bare, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr(bare, RSTART + 1, RLENGTH - 20)
           if (chosen == 0) rules = rules rule
           next
         }
-        # The comment just above a block of Telopi goes with it, and so do the empty lines below.
-        mine { if (above) kept = above - 1; above = 0; gone = 1; next }
+        # With a block of Telopi go its comment and the empty lines below.
+        mine { if (first) left = 0; if (above) tidy(); gone = (left == 0); next }
         part == 0 && within == "" && /^\/\// { keep[++kept] = $0; if (above == 0) above = kept; next }
         above {
-          gone = (line ~ /^[ \t]*$/ && about && index(keep[above], about) == 1)
-          if (gone) kept = above - 1
+          gone = 0
+          if (line ~ /^[ \t]*$/ && about && index(keep[above], about) == 1) { tidy(); gone = (left == 0) }
           above = 0
         }
         part == 0 && within == "" && line ~ /^[ \t]*$/ { if (gone == 0) keep[++kept] = $0; next }
