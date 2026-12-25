@@ -1181,7 +1181,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(20, sum by (page) (label_replace(label_replace(sum by (page_url, event_data_toUrl) (count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" [$__range])), \"page\", \"$1\", \"page_url\", \"(.+)\"), \"page\", \"$1\", \"event_data_toUrl\", \"(.+)\")))",
+          "expr": "topk(20, sum by (page) (label_replace(sum by (event_data_toUrl) (count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" | event_data_toUrl!=\"\" [$__range])), \"page\", \"$1\", \"event_data_toUrl\", \"(.+)\") or label_replace(sum by (page_url) (count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" | event_data_toUrl=\"\" [$__range])), \"page\", \"$1\", \"page_url\", \"(.+)\")))",
           "refId": "A",
           "queryType": "instant"
         }
