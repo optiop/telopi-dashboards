@@ -1181,7 +1181,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(20, sum by (page_url) (count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" | label_format page_url=`{{ if .event_data_toUrl }}{{ .event_data_toUrl }}{{ else }}{{ .page_url }}{{ end }}` [$__range])))",
+          "expr": "topk(20, sum by (page) (label_replace(label_replace(sum by (page_url, event_data_toUrl) (count_over_time({source=\"faro\"} |~ \"faro\\\\.(performance\\\\.)?navigation\" | logfmt | event_name=~\"faro\\\\.performance\\\\.navigation|faro\\\\.navigation\" [$__range])), \"page\", \"$1\", \"page_url\", \"(.+)\"), \"page\", \"$1\", \"event_data_toUrl\", \"(.+)\")))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1196,7 +1196,7 @@
             "renameByName": {
               "Value #A": "Page loads",
               "Value": "Page loads",
-              "page_url": "Page"
+              "page": "Page"
             }
           }
         },
@@ -1496,7 +1496,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "sum by (device) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" | label_format device=`{{ if eq .browser_mobile \"true\" }}Phone or tablet{{ else }}Computer{{ end }}` [$__range]))",
+          "expr": "sum by (device) (label_replace(label_replace(sum by (browser_mobile) (count_over_time({source=\"faro\"} |= \"faro.performance.navigation\" | logfmt | event_name=\"faro.performance.navigation\" [$__range])), \"device\", \"Computer\", \"browser_mobile\", \".*\"), \"device\", \"Phone or tablet\", \"browser_mobile\", \"true\"))",
           "refId": "A",
           "queryType": "instant",
           "legendFormat": "{{device}}"
@@ -1574,7 +1574,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(50, sum by (visitor_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | label_format visitor_country=`{{ if .session_attr_geo_country }}{{ .session_attr_geo_country }}{{ else }}{{ .country }}{{ end }}` | visitor_country!=\"\" [$__range])))",
+          "expr": "topk(50, sum by (visitor_country) (label_replace(label_replace(sum by (country, session_attr_geo_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | session_attr_geo_country!=\"\" or country!=\"\" [$__range])), \"visitor_country\", \"$1\", \"country\", \"(.+)\"), \"visitor_country\", \"$1\", \"session_attr_geo_country\", \"(.+)\")))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1668,7 +1668,7 @@
             "type": "loki",
             "uid": "gaas-loki"
           },
-          "expr": "topk(50, sum by (visitor_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | label_format visitor_country=`{{ if .session_attr_geo_country }}{{ .session_attr_geo_country }}{{ else }}{{ .country }}{{ end }}` | visitor_country!=\"\" [$__range])))",
+          "expr": "topk(50, sum by (visitor_country) (label_replace(label_replace(sum by (country, session_attr_geo_country) (count_over_time({source=\"faro\"} |= \"event_name=session_start\" | logfmt | session_attr_geo_country!=\"\" or country!=\"\" [$__range])), \"visitor_country\", \"$1\", \"country\", \"(.+)\"), \"visitor_country\", \"$1\", \"session_attr_geo_country\", \"(.+)\")))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1876,7 +1876,7 @@
                 "type": "loki",
                 "uid": "gaas-loki"
               },
-              "expr": "{source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\" | line_format \"{{.type}}: {{.value}}  ({{.page_url}}, {{.browser_name}} on {{.browser_os}})\"",
+              "expr": "{source=\"faro\"} |= \"kind=exception\" | logfmt | kind=\"exception\"",
               "refId": "A",
               "queryType": "range",
               "maxLines": 100
@@ -1887,6 +1887,13 @@
             "wrapLogMessage": true,
             "sortOrder": "Descending",
             "enableLogDetails": true,
+            "displayedFields": [
+              "type",
+              "value",
+              "page_url",
+              "browser_name",
+              "browser_os"
+            ],
             "dedupStrategy": "none"
           }
         }
