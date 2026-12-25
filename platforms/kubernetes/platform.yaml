@@ -73,9 +73,16 @@ steps:
       read -rsp "Ingest key password: " TELOPI_PASSWORD </dev/tty
       echo
       [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
-      printf 'TELOPI_PASSWORD=%s\n' "$TELOPI_PASSWORD" |
-        kubectl --namespace telopi create secret generic telopi-alloy --from-env-file=/dev/stdin \
-          --dry-run=client -o yaml | kubectl apply -f - ||
+      # In a Secret that is there already only the password changes: other entries stay.
+      { have="$(kubectl --namespace telopi get secret telopi-alloy --ignore-not-found -o name)" &&
+        if [ -n "$have" ]; then
+          printf '{"data":{"TELOPI_PASSWORD":"%s"}}' "$(printf %s "$TELOPI_PASSWORD" | base64 | tr -d '\n')" |
+            kubectl --namespace telopi patch secret telopi-alloy --type merge --patch-file /dev/stdin
+        else
+          printf 'TELOPI_PASSWORD=%s\n' "$TELOPI_PASSWORD" |
+            kubectl --namespace telopi create secret generic telopi-alloy --from-env-file=/dev/stdin \
+              --dry-run=client -o yaml | kubectl apply -f -
+        fi; } ||
         { echo "STOPPED: the Secret was not written. The error above is the reason."; exit 1; }
 
       command -v curl >/dev/null || { echo "Saved. Go on with the next step."; exit 0; }
@@ -101,16 +108,159 @@ steps:
       the logs of every pod in every namespace, with any password or personal
       data your apps write there, and they count towards your plan's logs. To
       leave a namespace out, copy the rule from the comment in the code to
-      the place it names, without the slashes, before you run it.
+      the place it names, without the slashes, before you run it. Run it
+      again to change the key or the environment: what you added to the
+      configuration, such as MySQL, stays and gets the new key too, and a
+      namespace you left out stays left out. Only Telopi's own part is
+      written anew. A copy from before is kept in this folder.
     language: bash
     code: |
-      cat > config.alloy <<'ALLOY' &&
+      bash <<'TELOPI'
+      set -euo pipefail
+      trap 'echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."' ERR
+
+      # The configuration in the cluster counts: it may come from another computer.
+      # All of it but Telopi's own part stays.
+      old="$(kubectl --namespace telopi get configmap telopi-alloy --ignore-not-found -o jsonpath='{.data.config\.alloy}')"
+      kafka="$(kubectl --namespace telopi get configmap telopi-alloy-kafka --ignore-not-found -o jsonpath='{.data.config\.alloy}')"
+      IFS= read -r -d '' new <<'ALLOY' || true
       ${SNIPPET}
       ALLOY
+      merged="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' -v file='the ConfigMap telopi-alloy' '
+        # The new part, then what else the old configuration has (it is read twice).
+        # The blocks of Telopi are the ones that the new part names too.
+        #
+        # scan reads a line as Alloy does. In mask, strings are x and comments are
+        # blank; bare still has the strings. Both are as long as the line is.
+        function scan(   i, c, two, as, quoted) {
+          mask = bare = ""; shut = 0; low = depth
+          for (i = 1; i <= length(line); i++) {
+            c = as = substr(line, i, 1); two = substr(line, i, 2)
+            if (long == "*/") {
+              c = as = " "
+              if (two == long) { c = as = "  "; long = ""; i++ }
+            } else if (long) {
+              if (c == long) long = ""; else c = as = "x"
+            } else if (quoted) {
+              if (c == "\\") { c = "xx"; as = two; i++ } else if (c == "\"") quoted = 0; else c = "x"
+            } else if (two == "//") break
+            else if (two == "/*") { c = as = "  "; long = "*/"; i++ }
+            else if (c == tick) long = tick
+            else if (c == "\"") quoted = 1
+            else if (c == "{") depth++
+            else if (c == "}") { if (--depth == 0) shut = i; if (depth < low) low = depth }
+            mask = mask c; bare = bare as
+          }
+          if (quoted) stop("a text in quotes does not end")
+          if (depth < 0) stop("a } closes nothing")
+        }
+        function stop(why) {
+          if (bad == "") bad = "In " (pass == 1 ? "the code of this step" : file) ", line " FNR ": " why "."
+        }
+        # At the end of a block: what uses the password that comes with the new key gets its username.
+        function finish(level,   l) {
+          if (uses[level] && right[level] && at[level]) {
+            l = keep[at[level]]
+            keep[at[level]] = substr(l, 1, from[level] - 1) "\"" user "\"" substr(l, from[level] + size[level])
+          } else if (uses[level] && told[name]++ == 0) unsure = unsure ", " label
+          uses[level] = right[level] = at[level] = 0
+        }
+        BEGIN { tick = sprintf("%c", 96) }
+        FNR == 1 {
+          if (depth || long) bad = "In " (pass == 2 ? "the code of this step" : file) ", the block " name " does not end."
+          depth = item = 0; long = ""
+        }
+        bad { exit }
+        {
+          line = $0; sub(/\r$/, "", line)
+          start = depth; within = long; scan()
+          if (item == 0 && mask ~ /[^ \t]/) {
+            item = 1; closed = 0; name = label = "of line " FNR
+            if (match(bare, /^[ \t]*[A-Za-z_][A-Za-z0-9_.]*[ \t]*("[^"]*")?[ \t]*[{]/)) {
+              name = substr(bare, 1, RLENGTH - 1); gsub(/[ \t]/, "", name); label = name
+              if (split(name, word, "\"") > 1) label = word[2]
+            }
+            if (pass == 1) ours[name] = 1
+            if (name in ours && within) stop("a comment ends where a block of Telopi begins")
+          }
+          mine = item && (name in ours); part = item
+          if (item && (closed ? mask : shut ? substr(mask, shut + 1) : "") ~ /[^ \t]/) stop("more follows after the } of a block")
+          if (shut) closed = 1
+          if (depth == 0 && long == "") item = 0
+          if (bad) exit
+          # A rule that leaves namespaces out of the logs, as the comment there says.
+          rule = ""
+          if (mine && name == "discovery.relabel\"kubernetes_logs\"") {
+            if (start == 1 && mask ~ /^[ \t]*rule[ \t]*[{]/) { open = 1; text = plain = "" }
+            if (open) { text = text $0 "\n"; plain = plain bare "\n" }
+            if (open && depth == 1) { open = 0; rule = text }
+            if (plain !~ /"__meta_kubernetes_namespace"/ || plain !~ /"(drop|keep)"/) rule = ""
+          }
+        }
+        pass == 1 { new[++lines] = $0; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
+        pass == 2 {
+          if (mine && bare ~ /^[ \t]*url[ \t]*=/ && match(bare, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr(bare, RSTART + 1, RLENGTH - 20)
+          if (chosen == 0) rules = rules rule
+          next
+        }
+        # The comment just above a block of Telopi goes with it, and so do the empty lines below.
+        mine { if (above) kept = above - 1; above = 0; gone = 1; next }
+        part == 0 && within == "" && /^\/\// { keep[++kept] = $0; if (above == 0) above = kept; next }
+        above {
+          gone = (line ~ /^[ \t]*$/ && about && index(keep[above], about) == 1)
+          if (gone) kept = above - 1
+          above = 0
+        }
+        part == 0 && within == "" && line ~ /^[ \t]*$/ { if (gone == 0) keep[++kept] = $0; next }
+        {
+          gone = 0
+          if (part && start == 0 && seen[label]++ == 0) names = names ", " label
+          if (old && bare ~ /^[ \t]*url[ \t]*=/ && (i = index(bare, "\"" old "/"))) $0 = substr($0, 1, i) address substr($0, i + 1 + length(old))
+          keep[++kept] = $0
+          if (bare ~ /(^|[^A-Za-z0-9_.])(sys[.])?env[(][ \t]*"TELOPI_PASSWORD"[ \t]*[)]/) uses[start] = 1
+          if (bare ~ /^[ \t]*password[ \t]*=[ \t]*(sys[.])?env[(][ \t]*"TELOPI_PASSWORD"[ \t]*[)][ \t,}]*$/) right[start] = 1
+          if (mask ~ /^[ \t]*username[ \t]*=[ \t]*"[^"]*"[ \t,}]*$/) { match(mask, /"[^"]*"/); at[start] = kept; from[start] = RSTART; size[start] = RLENGTH }
+          for (i = start; i > low; i--) finish(i)
+          if (item == 0) finish(0)
+        }
+        END {
+          if (bad) { print bad > "/dev/stderr"; exit 1 }
+          for (i = 1; i <= lines; i++) {
+            if (new[i] == "discovery.relabel \"kubernetes_logs\" {") logs = 1
+            if (logs && new[i] == "}") { printf "%s", rules; logs = 0 }
+            print new[i]
+          }
+          for (i = 1; i <= kept; i++) {
+            if (keep[i] ~ /^[ \t\r]*$/) { empty = empty keep[i] "\n"; continue }
+            if (some++ == 0) { print ""; empty = "" }
+            printf "%s%s\n", empty, keep[i]; empty = ""
+          }
+          if (names) print "What you added to " file " stays: " substr(names, 3) "." > "/dev/stderr"
+          if (unsure) print "Look at " substr(unsure, 3) " there: it uses the new password, but this step could not tell where its username is, and left it. It must be " user "." > "/dev/stderr"
+          if (rules) print "The namespaces you left out of the logs stay left out." > "/dev/stderr"
+        }' pass=1 <(printf '%s' "$new") pass=2 <(printf '%s\n' "$old") pass=3 <(printf '%s\n' "$old"))" ||
+        { echo "STOPPED: your configuration was not changed. Put right what the line above names, then run this step again."; exit 1; }
+
+      # Copies, before anything changes: the cluster's, and another one in this folder.
+      now="$(date +%Y%m%d-%H%M%S)"
+      if [ -n "$old" ] && [ "$old" != "$merged" ]; then
+        printf '%s\n' "$old" > "config.alloy.before-$now"
+        echo "The cluster's configuration as it was before is kept here: config.alloy.before-$now"
+      fi
+      here="$(cat config.alloy 2>/dev/null || true)"
+      if [ -n "$here" ] && [ "$here" != "$merged" ] && [ "$here" != "$old" ]; then
+        cp -p config.alloy "config.alloy.here-before-$now"
+        echo "This folder had another config.alloy, which the cluster did not use. It is kept here: config.alloy.here-before-$now"
+      fi
+      printf '%s\n' "$merged" > config.alloy
       kubectl --namespace telopi create configmap telopi-alloy --from-file=config.alloy \
-        --dry-run=client -o yaml | kubectl apply -f - &&
-      echo "Done. Go on with the next step." ||
-      echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."
+        --dry-run=client -o yaml | kubectl apply -f -
+      case "$kafka" in
+        ''|*'"${USERNAME}"'*) ;;
+        *) echo 'Kafka has an Alloy of its own, which still uses another key. In kafka.alloy, change its username to ${USERNAME}, then write its ConfigMap, telopi-alloy-kafka, again as the Kafka guide says.' ;;
+      esac
+      echo "Done. Go on with the next step."
+      TELOPI
   - title: Install Alloy
     text: >-
       One Alloy for the whole cluster: it reaches each node's kubelet and
@@ -118,23 +268,51 @@ steps:
       gets nodes/proxy, which the chart does not give. It reads the pods'
       logs through the API server too, which the chart's role allows. The
       last command starts it anew, so a password or configuration you changed
-      is used: after such a change, run this step again.
+      is used: after such a change, run this step again. Settings of your
+      own that you gave the chart stay.
     language: bash
     code: |
+      bash <<'TELOPI'
+      set -euo pipefail
+      trap 'echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."' ERR
+
+      # Your own settings of the chart, from the last version that Helm installed
+      # without an error: a failed change would only fail again.
+      if history="$(helm history alloy --namespace telopi -o json 2>&1)"; then
+        list="$(printf '%s\n' "$history" | tr '}' '\n' | sed -n 's/.*"revision":\([0-9]*\).*"status":"\([a-z-]*\)".*/\1 \2/p')"
+        [ -n "$list" ] || { echo "STOPPED: this step could not read what Helm answers about Alloy, and nothing was changed. Update Helm, then run this step again."; exit 1; }
+      else
+        case "$history" in
+          *"release: not found"*) list="" ;;
+          *) printf '%s\n' "$history"; echo "STOPPED: Helm could not read Alloy's settings, and nothing was changed. The error above is the reason. Put it right, then run this step again."; exit 1 ;;
+        esac
+      fi
+      last="$(printf '%s\n' "$list" | sed -n '$p')"
+      good="$(printf '%s\n' "$list" | sed -n 's/ deployed$//p' | sed -n '$p')"
+      values=""
+      if [ -n "$good" ]; then
+        values="$(helm get values alloy --namespace telopi --revision "$good" -o yaml)" ||
+          { echo "STOPPED: Helm could not read Alloy's settings, and nothing was changed. The error above is the reason. Put it right, then run this step again."; exit 1; }
+        [ "${last%% *}" = "$good" ] || echo "Helm's last change of Alloy, version ${last%% *}, did not finish. This step uses your settings from version $good, the last that worked. To see the others: helm get values alloy --namespace telopi --revision ${last%% *}"
+      elif [ -n "$last" ]; then
+        echo "Helm has not finished installing Alloy before, so this step starts with no settings of yours. To see what was set: helm get values alloy --namespace telopi --revision ${last%% *}"
+      fi
+
       kubectl create clusterrole telopi-alloy-kubelet --verb=get --resource=nodes/proxy \
-        --dry-run=client -o yaml | kubectl apply -f - &&
+        --dry-run=client -o yaml | kubectl apply -f -
       kubectl create clusterrolebinding telopi-alloy-kubelet --clusterrole=telopi-alloy-kubelet \
-        --serviceaccount=telopi:alloy --dry-run=client -o yaml | kubectl apply -f - &&
-      helm upgrade --install alloy grafana/alloy --namespace telopi \
+        --serviceaccount=telopi:alloy --dry-run=client -o yaml | kubectl apply -f -
+      printf '%s\n' "$values" |
+        helm upgrade --install alloy grafana/alloy --namespace telopi -f - \
         --set controller.type=deployment \
         --set controller.replicas=1 \
         --set alloy.configMap.create=false \
         --set alloy.configMap.name=telopi-alloy \
         --set alloy.configMap.key=config.alloy \
-        --set 'alloy.envFrom[0].secretRef.name=telopi-alloy' &&
-      kubectl --namespace telopi rollout restart deployment/alloy &&
-      echo "Done. Go on with the next step." ||
-      echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."
+        --set 'alloy.envFrom[0].secretRef.name=telopi-alloy'
+      kubectl --namespace telopi rollout restart deployment/alloy
+      echo "Done. Go on with the next step."
+      TELOPI
   # The last lines come from Alloy's own counts. It counts an attempt as sent
   # before the answer is known, so the refused and repeated ones are taken
   # off, and nothing counts until a batch has ended (highest_sent is above 0).
