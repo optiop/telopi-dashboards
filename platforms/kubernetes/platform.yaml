@@ -298,28 +298,60 @@ steps:
       trap 'echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."' ERR
 
       # Your own settings of the chart, from the last version that Helm installed
-      # without an error: a failed change would only fail again. After a failed
-      # rollback none is deployed, and the last superseded one is that version.
+      # without an error: a failed change would only fail again. "last" is Helm's
+      # newest version, "good" the one to use, or: new, none, unclear.
+      last=""; good=new
       if history="$(helm history alloy --namespace telopi -o json 2>&1)"; then
-        list="$(printf '%s\n' "$history" | tr '}' '\n' | sed -n 's/.*"revision":\([0-9]*\).*"status":"\([a-z-]*\)".*/\1 \2/p')"
-        [ -n "$list" ] || { echo "STOPPED: this step could not read what Helm answers about Alloy, and nothing was changed. Update Helm, then run this step again."; exit 1; }
+        read -r last good <<<"$(printf '%s\n' "$history" | awk '
+          # A version is deployed only when it worked. After a failed rollback none
+          # may be, and Helm calls the version before it superseded, also when that
+          # one had failed. Then the description tells which of them worked.
+          { gsub(/[{]"revision":/, "\n"); all = all $0 "\n" }
+          END {
+            n = split(all, part, "\n")
+            for (i = 1; i <= n; i++) if (match(part[i], /^[0-9]+,/)) {
+              v = substr(part[i], 1, RLENGTH - 1) + 0; order[++count] = v
+              if (match(part[i], /"status":"[a-z-]*"/)) status[v] = substr(part[i], RSTART + 10, RLENGTH - 11)
+              match(part[i], /"description":"/); about = substr(part[i], RSTART + RLENGTH)
+              if (about ~ /^(Install|Upgrade) complete"/) worked[v] = "yes"
+              else if (about ~ /^Rollback to [0-9]+"/) { worked[v] = "as"; as[v] = substr(about, 13) + 0 }
+              else if (about ~ /^(Upgrade|Rollback|Release) \\"[^"]*\\" failed: |^failed to render|^Preparing upgrade"|^Initial install underway"/) worked[v] = "no"
+              if (status[v] == "deployed") good = v
+            }
+            if (count == 0) exit
+            last = order[count]
+            if (status[last] == "uninstalled") good = "new"
+            for (i = count; i > 0 && good == ""; i--) {
+              v = order[i]
+              if (status[v] == "failed" || status[v] ~ /^pending/ || worked[v] == "no") continue
+              # A rollback has the settings of the version that it went back to.
+              for (from = v; worked[from] == "as" && as[from] < from; ) from = as[from]
+              good = (status[v] == "superseded" && worked[from] == "yes" ? v : "unclear")
+            }
+            # Helm forgets old versions; the one that worked may be among them.
+            if (good == "") good = (order[1] == 1 ? "none" : "unclear")
+            print last, good
+          }')" || true
+        [ -n "$last" ] || { echo "STOPPED: this step could not read what Helm answers about Alloy, and nothing was changed. Update Helm, then run this step again."; exit 1; }
       else
         case "$history" in
-          *"release: not found"*) list="" ;;
+          *"release: not found"*) ;;
           *) printf '%s\n' "$history"; echo "STOPPED: Helm could not read Alloy's settings, and nothing was changed. The error above is the reason. Put it right, then run this step again."; exit 1 ;;
         esac
       fi
-      last="$(printf '%s\n' "$list" | sed -n '$p')"
-      good="$(printf '%s\n' "$list" | sed -n 's/ deployed$//p' | sed -n '$p')"
-      [ -n "$good" ] || good="$(printf '%s\n' "$list" | sed -n 's/ superseded$//p' | sed -n '$p')"
       values=""
-      if [ -n "$good" ]; then
-        values="$(helm get values alloy --namespace telopi --revision "$good" -o yaml)" ||
-          { echo "STOPPED: Helm could not read Alloy's settings, and nothing was changed. The error above is the reason. Put it right, then run this step again."; exit 1; }
-        [ "${last%% *}" = "$good" ] || echo "Helm's last change of Alloy, version ${last%% *}, did not finish. This step uses your settings from version $good, the last that worked. To see the others: helm get values alloy --namespace telopi --revision ${last%% *}"
-      elif [ -n "$last" ]; then
-        echo "Helm has not finished installing Alloy before, so this step starts with no settings of yours. To see what was set: helm get values alloy --namespace telopi --revision ${last%% *}"
-      fi
+      case "$good" in
+        new) ;;
+        none) echo "Helm has not finished installing Alloy before, so this step starts with no settings of yours. To see what was set: helm get values alloy --namespace telopi --revision $last" ;;
+        unclear)
+          helm history alloy --namespace telopi || true
+          echo "STOPPED: Helm's list above does not show for sure which version of Alloy worked last, so this step cannot tell which settings are right, and nothing was changed. Go back to the version you want, with its number: helm rollback alloy NUMBER --namespace telopi. Then run this step again."
+          exit 1 ;;
+        *)
+          values="$(helm get values alloy --namespace telopi --revision "$good" -o yaml)" ||
+            { echo "STOPPED: Helm could not read Alloy's settings, and nothing was changed. The error above is the reason. Put it right, then run this step again."; exit 1; }
+          [ "$last" = "$good" ] || echo "Helm's last change of Alloy, version $last, did not finish. This step uses your settings from version $good, the last that worked. To see the others: helm get values alloy --namespace telopi --revision $last" ;;
+      esac
 
       kubectl create clusterrole telopi-alloy-kubelet --verb=get --resource=nodes/proxy \
         --dry-run=client -o yaml | kubectl apply -f -

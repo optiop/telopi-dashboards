@@ -34,7 +34,7 @@ jobs:
       - name: The check's own tests
         env:
           AWKS: mawk gawk
-        run: python3 scripts/check_test.py && python3 scripts/check_alerts_test.py && python3 scripts/check_integrations_test.py && python3 scripts/arrival_check_test.py && python3 scripts/steps_test.py
+        run: python3 scripts/check_test.py && python3 scripts/check_alerts_test.py && python3 scripts/check_integrations_test.py && python3 scripts/arrival_check_test.py && python3 scripts/steps_test.py && AWK=mawk python3 scripts/steps_test.py -k helm
       - name: The rules, and no uid changed
         run: python3 scripts/check.py --base "origin/${{ github.base_ref || 'main' }}"
       - name: Grafana imports each dashboard

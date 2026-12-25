@@ -5,6 +5,7 @@ Each runs in a terminal of its own, as a customer runs it, with stand-ins for su
 kubectl, curl and the like, and with a temporary folder in place of /etc. No container is needed;
 scripts/run_platform.py runs every step for real.
 """
+import json
 import os
 import pathlib
 import pty
@@ -79,7 +80,7 @@ class Steps(unittest.TestCase):
                 (here / "bin" / name).write_text(FAKE)
                 (here / "bin" / name).chmod(0o755)
         for name in "bash sh cat touch chmod mkdir awk base64 cp date grep sed tail tr".split():  # the only real ones
-            (here / "bin" / name).symlink_to(subprocess.run(["which", name], capture_output=True, text=True).stdout.strip())
+            (here / "bin" / name).symlink_to(subprocess.run(["which", os.environ.get("AWK", "awk") if name == "awk" else name], capture_output=True, text=True).stdout.strip())
         if folder:
             (here / "work/compose.yaml").write_text("")
         for name, text in (files or {}).items():
@@ -553,12 +554,16 @@ prometheus.scrape "default" {
         self.assertNotIn("patch", calls)
         self.assertIn("STOPPED: the Secret was not written", self.run_step("kubernetes", files={"has-secret": ""}, fail="kubectl:--namespace")[0])
 
+    FAILED = 'Upgrade "alloy" failed: cannot patch {"revision":7,"status":"deployed","description":"Upgrade complete"} x'
     VALUES = "alloy:\n  envFrom:\n  - secretRef:\n      name: telopi-alloy\n  - secretRef:\n      name: mine\n"
 
-    def install_alloy(self, *revisions, **more):
-        """Kubernetes' step Install Alloy, when Helm knows these revisions' states. The last one's values are bad unless it is the first."""
-        history = "[" + ",".join(f'{{"revision":{i},"updated":"2026-12-25T01:02:03Z","status":"{s}","chart":"alloy-1.5.0","app_version":"v1.12.0","description":"failed: {{\\"status\\":\\"deployed\\"}} x"}}'
-                                 for i, s in enumerate(revisions, 1)) + "]\n"
+    def install_alloy(self, *revisions, first=1, **more):
+        """Kubernetes' step Install Alloy, when Helm knows these revisions: their status, or that and the description. Only 1 has good values."""
+        usual = {"deployed": "Upgrade complete", "superseded": "Upgrade complete", "failed": self.FAILED, "pending-upgrade": "Preparing upgrade",
+                 "uninstalled": "Uninstallation complete"}
+        known = [(r, usual[r]) if isinstance(r, str) else r for r in revisions]
+        history = json.dumps([{"revision": i, "updated": "2026-12-25T01:02:03Z", "status": s, "chart": "alloy-1.5.0", "app_version": "v1.12.0", "description": d}
+                              for i, (s, d) in enumerate(known, first)], separators=(",", ":")) + "\n"
         files = {"history.json": history, "values.yaml": self.VALUES, "values-failed.yaml": "controller:\n  replicas: -1\n"} if revisions else {}
         text, calls, here = self.run_step("kubernetes", title="Install Alloy", files=files, **more)
         used = here / "values-used.yaml"
@@ -586,17 +591,36 @@ prometheus.scrape "default" {
                 text, _, used = self.install_alloy(*states)
                 self.assertEqual(used, self.VALUES.strip())
                 self.assertIn(f"version {len(states)}, did not finish. This step uses your settings from version 1,", text)
-        # After a failed rollback no version is "deployed".
-        for states in (("superseded", "failed", "failed"), ("failed", "superseded", "failed")):
+        bad, rolled = ("superseded", self.FAILED), ("failed", 'Rollback "alloy" failed: x')
+        to = lambda n, status="superseded": (status, f"Rollback to {n}")
+        for good, states in ((1, ("deployed", bad, rolled)),  # a failed upgrade, then a failed rollback
+                             # After a rollback that failed on a version that worked, none is "deployed".
+                             (1, ("superseded", rolled)), (2, ("failed", "superseded", rolled)), (2, ("superseded", "superseded", rolled)),
+                             # Then a failed upgrade and another failed rollback: the last superseded one is no good one.
+                             (2, ("superseded", "superseded", rolled, bad, rolled)), (1, ("superseded", ("superseded", "Preparing upgrade"), rolled)),
+                             # A rollback that worked has the settings of the version it went back to.
+                             (3, ("superseded", bad, to(1), rolled)), (4, ("superseded", bad, to(1), to(3), bad, rolled)), (3, ("superseded", bad, to(1, "deployed"), "failed"))):
             with self.subTest(states):
-                good = states.index("superseded") + 1
-                text, calls, used = self.install_alloy(*states)
+                text, calls, _ = self.install_alloy(*states)
                 self.assertIn(f"helm get values alloy --namespace telopi --revision {good} -o yaml", calls)
-                self.assertIn(f"version 3, did not finish. This step uses your settings from version {good},", text)
-        self.assertIn("--revision 2 -o yaml", self.install_alloy("superseded", "superseded", "failed")[1])
+                self.assertIn(f"version {len(states)}, did not finish. This step uses your settings from version {good},", text)
+                self.assertEqual(text.strip().splitlines()[-1], "Done. Go on with the next step.")
+        for states in (("failed", "uninstalled"), ("superseded", "uninstalled")):  # taken away on purpose, with its history kept
+            text, _, used = self.install_alloy(*states)
+            self.assertEqual((text.strip(), used), ("Done. Go on with the next step.", ""))
         text, _, used = self.install_alloy("failed")
         self.assertEqual(used, "")
         self.assertIn("starts with no settings of yours", text)
+
+    def test_kubernetes_helm_stops_when_no_version_is_sure(self):
+        rolled = ("failed", 'Rollback "alloy" failed: x')
+        for first, states in ((1, ("superseded", ("superseded", "our own words"), rolled)), (1, ("failed", ("superseded", "Rollback to 1"), rolled)),
+                              (4, (("superseded", "Rollback to 2"), rolled)), (5, ("failed", rolled))):
+            with self.subTest(states):
+                text, calls, used = self.install_alloy(*states, first=first)
+                self.assertRegex(text.strip().splitlines()[-1], "^STOPPED: .*which version of Alloy worked last.* helm rollback alloy NUMBER")
+                self.assertNotRegex(calls, "helm upgrade|kubectl")
+                self.assertIsNone(used)
 
     def test_kafkas_own_alloy_needs_the_new_key(self):
         for user, says in (("c-test-old", True), ("c-test-a1b2c3", False)):
