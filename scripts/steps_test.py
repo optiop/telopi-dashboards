@@ -318,6 +318,35 @@ prometheus.scrape "default" {
                     self.assertEqual(here[0], 0, here[2])
                     self.assertEqual(here[1], self.machines() + "\n" + mine.replace("c-test-old", "c-test-a1b2c3").replace("\n", end))
 
+    def test_the_customers_comments_above_telopis_blocks_stay(self):
+        """Only the lines that Telopi has published go, those of older versions too."""
+        off = '// prometheus.scrape "mine" {\n//   targets = []\n//   }\n// }\n'
+        for name in ("machines", "kubernetes"):
+            ours, now = snippet(name), snippet(name, USERNAME="c-test-a1b2c3") + "\n"
+            blocks = [m.start() for m in re.finditer(r'(?m)^(//.*\n)*[a-z_.]+ "[a-z_]+" \{$', ours)]
+            for end in ("\n", "\r\n"):
+                for at in blocks:  # above each block, and above its comment if it has one
+                    header = ours.index('" {', at)
+                    for place in {at, ours.rindex("\n", 0, header) + 1}:
+                        old = (ours[:place] + off + ours[place:]).replace("\n", end)
+                        status, new, _ = self.merge(old, name=name)
+                        self.assertEqual((status, new), (0, now + off.replace("\n", end)), old[place - 80:place + 200])
+                        self.assertEqual(self.merge(new, name=name)[1], new, "a second run changes nothing")
+            both = snippet("mysql") + "\n" + off + ours + "\n" + snippet("redis")
+            self.assertIn(both.replace(ours, "").replace("c-test-old", "c-test-a1b2c3").split("\n\n// Redis")[0], self.merge(both, name=name)[1])
+
+    def test_the_comments_of_older_versions_go(self):
+        """Every version of Telopi's own code that was published, when the history is here (the check on GitHub has it)."""
+        for name in ("machines", "kubernetes"):
+            path = f"integrations/{name}/alloy.alloy"
+            git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout
+            commits = git("log", "--format=%h", "origin/main", "--", path).split()
+            self.assertTrue(commits or not os.environ.get("AWKS"), "no history of main")
+            for commit in commits:
+                with self.subTest(name, commit=commit):
+                    old = git("show", f"{commit}:{path}")
+                    self.assertEqual(self.merge(old, name=name)[:2], (0, snippet(name, USERNAME="c-test-a1b2c3")))
+
     def test_what_looks_like_telopis_block_inside_another_stays(self):
         for own in ('declare "mine" {\n  prometheus.scrape "machines" {\n    targets = []\n  }\n\n  // inside\n}\n',
                     'local.file "mine" {\n  filename = `\nprometheus.scrape "machines" {\n\n// a\n`\n}\n', '/*\nprometheus.scrape "machines" {\n\n// a\n*/\nlogging {\n  level = "warn"\n}\n'):
@@ -557,6 +586,14 @@ prometheus.scrape "default" {
                 text, _, used = self.install_alloy(*states)
                 self.assertEqual(used, self.VALUES.strip())
                 self.assertIn(f"version {len(states)}, did not finish. This step uses your settings from version 1,", text)
+        # After a failed rollback no version is "deployed".
+        for states in (("superseded", "failed", "failed"), ("failed", "superseded", "failed")):
+            with self.subTest(states):
+                good = states.index("superseded") + 1
+                text, calls, used = self.install_alloy(*states)
+                self.assertIn(f"helm get values alloy --namespace telopi --revision {good} -o yaml", calls)
+                self.assertIn(f"version 3, did not finish. This step uses your settings from version {good},", text)
+        self.assertIn("--revision 2 -o yaml", self.install_alloy("superseded", "superseded", "failed")[1])
         text, _, used = self.install_alloy("failed")
         self.assertEqual(used, "")
         self.assertIn("starts with no settings of yours", text)

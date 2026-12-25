@@ -249,6 +249,12 @@ class Platform:
             # Then a change that the cluster refuses: the steps must not use it again.
             if run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values", "--set", "service.type=Nonsense", check=False).returncode == 0:
                 problem("the change of Alloy that should fail did not")
+            # And a rollback to it, which fails too: now Helm calls no version "deployed".
+            last = json.loads(run("helm", "history", "alloy", "--namespace", "telopi", "-o", "json").stdout)[-1]["revision"]
+            run("helm", "rollback", "alloy", str(last), "--namespace", "telopi", check=False)
+            states = [r["status"] for r in json.loads(run("helm", "history", "alloy", "--namespace", "telopi", "-o", "json").stdout)]
+            if "deployed" in states or states[-1] != "failed":
+                problem(f"the rollback of Alloy that should fail did not: {states}")
 
     def cwd(self, default):
         file = self.dir / "pwd"
