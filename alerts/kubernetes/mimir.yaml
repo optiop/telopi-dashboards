@@ -19,8 +19,14 @@ groups:
   - name: kubernetes
     interval: 1m
     rules:
+      # Seen in the last 10 minutes, not now: Kubernetes shows the reason only
+      # part of the time between two restarts, and each gap would start the 15
+      # minutes again. Only while the pod is still there, so one that a new
+      # version replaced does not alert.
       - alert: PodCrashLooping
-        expr: max by (cluster, namespace, pod, container) (kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}) == 1
+        expr: |
+          max by (cluster, namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[10m])) == 1
+            and max by (cluster, namespace, pod, container) (kube_pod_container_status_restarts_total)
         for: 15m
         labels:
           severity: warning
