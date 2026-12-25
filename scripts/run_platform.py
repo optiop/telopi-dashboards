@@ -58,6 +58,30 @@ IMAGES = {
                  # Ubuntu hosts' AppArmor stops sudo from reading a password file nobody may read (mode 0000).
                  + "RUN chmod 400 /etc/shadow\n",
 }
+# What a customer may add: another integration, with the key they had before.
+ADDED = """
+prometheus.exporter.self "added" { }
+
+prometheus.scrape "added" {
+  targets         = prometheus.exporter.self.added.targets
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.added.receiver]
+}
+
+prometheus.remote_write "added" {
+  external_labels = { cluster = sys.env("ADDED_NAME") }
+
+  endpoint {
+    url = "INGEST/mimir/api/v1/push"
+
+    basic_auth {
+      password = sys.env("TELOPI_PASSWORD") // the key's
+
+      username = "c-test-before"
+    }
+  }
+}
+"""
 # What the check step says at its end.
 NOTHING, ARRIVED = "NOTHING HAS REACHED TELOPI", r"^Telopi has received your data: [1-9]"
 FAILS = "SENDING TO TELOPI FAILS just now"
@@ -205,6 +229,27 @@ class Platform:
                 problem(f"step {i} ({step['title']}) says: {stopped[0]}")
         return text
 
+    def add(self, code):
+        """A customer adds code and a setting to what the steps wrote, with the key they had then."""
+        if self.id == "linux":
+            run("docker", "exec", "-i", MACHINE, "bash", "-c", "cat >> /etc/alloy/config.alloy; echo ADDED_NAME=added >> /etc/default/alloy", input=code)
+        if self.id == "docker":
+            for name, text in (("config.alloy", code), (".env", "ADDED_NAME=added\n")):
+                with (self.cwd(self.dir) / name).open("a", encoding="utf-8") as f:
+                    f.write(text)
+        if self.id == "kubernetes":
+            kubectl = ["kubectl", "--namespace", "telopi"]
+            old = run(*kubectl, "get", "configmap", "telopi-alloy", "-o", r"jsonpath={.data.config\.alloy}").stdout
+            new = run(*kubectl, "create", "configmap", "telopi-alloy", f"--from-literal=config.alloy={old}{code}", "--dry-run=client", "-o", "yaml").stdout
+            run(*kubectl, "apply", "-f", "-", input=new)
+            run(*kubectl, "patch", "secret", "telopi-alloy", "--type", "merge", "-p", '{"stringData":{"OTHER":"stays"}}')
+            run(*kubectl, "create", "secret", "generic", "added", "--from-literal=ADDED_NAME=added")
+            run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values",
+                "--set", "alloy.envFrom[0].secretRef.name=telopi-alloy", "--set", "alloy.envFrom[1].secretRef.name=added")
+            # Then a change that the cluster refuses: the steps must not use it again.
+            if run("helm", "upgrade", "alloy", "grafana/alloy", "--namespace", "telopi", "--reuse-values", "--set", "service.type=Nonsense", check=False).returncode == 0:
+                problem("the change of Alloy that should fail did not")
+
     def cwd(self, default):
         file = self.dir / "pwd"
         return pathlib.Path(file.read_text().strip()) if self.id == "docker" and file.is_file() else default
@@ -292,6 +337,10 @@ def main():
     try:
         platform.start()
 
+        # Debian and Ubuntu have mawk, which merges the configuration here; the images above must keep it so.
+        if platform.target == "linux-apt" and "mawk" not in run("docker", "exec", MACHINE, "sh", "-c", 'readlink -f "$(command -v awk)"').stdout:
+            problem("awk on this machine is not mawk")
+
         print("Round 1: a wrong password", flush=True)
         text = platform.round(FIRST, WRONG)
         if "WRONG KEY" not in platform.said or "Telopi takes your key" in platform.said:
@@ -313,9 +362,18 @@ def main():
         platform.leaks()
 
         print("Round 3: every step again, another environment's name", flush=True)
+        platform.add(ADDED.replace("INGEST", platform.ingest))
         platform.round(SECOND, PASSWORD, check=False)
         if missing := arrived(platform.metrics, SECOND):
             problem(f"did not arrive under the new environment's name: {', '.join(missing)}")
+        if arrived(["alloy_build_info"], "added"):
+            problem("what the customer added to Alloy does not arrive after the steps ran again")
+        if platform.id == "kubernetes" and not run("kubectl", "-n", "telopi", "get", "secret", "telopi-alloy", "-o", "jsonpath={.data.OTHER}").stdout:
+            problem("another entry of the Secret telopi-alloy is gone after the steps ran again")
+        if platform.id == "kubernetes" and "the last that worked" not in platform.said:
+            problem("the steps do not say that they left out the settings that failed")
+        if "stays: added." not in platform.said or "config.alloy.before-" not in platform.said:
+            problem("the steps do not say that what the customer added stays, and where the files from before are")
 
         print("Round 3a: the check alone, while Telopi refuses what it took before", flush=True)
         Receiver.refuse = 401

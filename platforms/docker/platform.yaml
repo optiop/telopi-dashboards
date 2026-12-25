@@ -17,14 +17,157 @@ steps:
       mounted read-only, so the metrics, disks included, are the host's, not
       the container's. Its own page listens on 127.0.0.1:12399, not Alloy's
       usual 12345, so it does not clash with an Alloy already on the host.
-      To change the environment or the key later, run every step again.
+      To change the environment or the key later, run every step again. What
+      you added to config.alloy or .env, such as MySQL, stays and gets the
+      new key too; only Telopi's own part, the blocks named "machines", is
+      written anew. Before a change, a copy of each file is kept beside it.
+      Changes to compose.yaml belong in compose.override.yaml.
     language: bash
     code: |
       [ "${PWD##*/}" = telopi-alloy ] || { mkdir -p telopi-alloy && cd telopi-alloy; }
-      cat > config.alloy <<'ALLOY'
+      bash <<'TELOPI'
+      set -euo pipefail
+      case '${USERNAME}' in
+        YOUR_*|'<'*) echo "STOPPED: this code has no ingest key yet. Choose or create one at the top of Connect's page, then copy this step again."; exit 1 ;;
+      esac
+      trap 'echo "NOT FINISHED: the error above is the reason. Put it right, then run this step again."' ERR
+
+      # put FILE TEXT writes a file when its text is new, and first keeps a copy.
+      copies=""
+      put() {
+        [ ! -e "$1" ] || [ "$(cat "$1")" != "$2" ] || return 0
+        if [ -s "$1" ]; then
+          copy="$1.before-$(date +%Y%m%d-%H%M%S)"
+          cp -p "$1" "$copy" || return 1
+          copies="$copies $copy"
+        fi
+        printf '%s\n' "$2" > "$1"
+      }
+
+      # All but Telopi's own part of the configuration stays.
+      old=""
+      [ ! -e config.alloy ] || old="$(cat config.alloy)"
+      IFS= read -r -d '' new <<'ALLOY' || true
       ${SNIPPET}
       ALLOY
-      cat > compose.yaml <<'COMPOSE'
+      merged="$(awk -v user='${USERNAME}' -v address='${INGEST_URL}' -v file=config.alloy '
+        # The new part, then what else the old configuration has (it is read twice).
+        # The blocks of Telopi are the ones that the new part names too.
+        #
+        # scan reads a line as Alloy does. In mask, strings are x and comments are
+        # blank; bare still has the strings. Both are as long as the line is.
+        function scan(   i, c, two, as, quoted) {
+          mask = bare = ""; shut = 0; low = depth
+          for (i = 1; i <= length(line); i++) {
+            c = as = substr(line, i, 1); two = substr(line, i, 2)
+            if (long == "*/") {
+              c = as = " "
+              if (two == long) { c = as = "  "; long = ""; i++ }
+            } else if (long) {
+              if (c == long) long = ""; else c = as = "x"
+            } else if (quoted) {
+              if (c == "\\") { c = "xx"; as = two; i++ } else if (c == "\"") quoted = 0; else c = "x"
+            } else if (two == "//") break
+            else if (two == "/*") { c = as = "  "; long = "*/"; i++ }
+            else if (c == tick) long = tick
+            else if (c == "\"") quoted = 1
+            else if (c == "{") depth++
+            else if (c == "}") { if (--depth == 0) shut = i; if (depth < low) low = depth }
+            mask = mask c; bare = bare as
+          }
+          if (quoted) stop("a text in quotes does not end")
+          if (depth < 0) stop("a } closes nothing")
+        }
+        function stop(why) {
+          if (bad == "") bad = "In " (pass == 1 ? "the code of this step" : file) ", line " FNR ": " why "."
+        }
+        # At the end of a block: what uses the password that comes with the new key gets its username.
+        function finish(level,   l) {
+          if (uses[level] && right[level] && at[level]) {
+            l = keep[at[level]]
+            keep[at[level]] = substr(l, 1, from[level] - 1) "\"" user "\"" substr(l, from[level] + size[level])
+          } else if (uses[level] && told[name]++ == 0) unsure = unsure ", " label
+          uses[level] = right[level] = at[level] = 0
+        }
+        BEGIN { tick = sprintf("%c", 96) }
+        FNR == 1 {
+          if (depth || long) bad = "In " (pass == 2 ? "the code of this step" : file) ", the block " name " does not end."
+          depth = item = 0; long = ""
+        }
+        bad { exit }
+        {
+          line = $0; sub(/\r$/, "", line)
+          start = depth; within = long; scan()
+          if (item == 0 && mask ~ /[^ \t]/) {
+            item = 1; closed = 0; name = label = "of line " FNR
+            if (match(bare, /^[ \t]*[A-Za-z_][A-Za-z0-9_.]*[ \t]*("[^"]*")?[ \t]*[{]/)) {
+              name = substr(bare, 1, RLENGTH - 1); gsub(/[ \t]/, "", name); label = name
+              if (split(name, word, "\"") > 1) label = word[2]
+            }
+            if (pass == 1) ours[name] = 1
+            if (name in ours && within) stop("a comment ends where a block of Telopi begins")
+          }
+          mine = item && (name in ours); part = item
+          if (item && (closed ? mask : shut ? substr(mask, shut + 1) : "") ~ /[^ \t]/) stop("more follows after the } of a block")
+          if (shut) closed = 1
+          if (depth == 0 && long == "") item = 0
+          if (bad) exit
+          # A rule that leaves namespaces out of the logs, as the comment there says.
+          rule = ""
+          if (mine && name == "discovery.relabel\"kubernetes_logs\"") {
+            if (start == 1 && mask ~ /^[ \t]*rule[ \t]*[{]/) { open = 1; text = plain = "" }
+            if (open) { text = text $0 "\n"; plain = plain bare "\n" }
+            if (open && depth == 1) { open = 0; rule = text }
+            if (plain !~ /"__meta_kubernetes_namespace"/ || plain !~ /"(drop|keep)"/) rule = ""
+          }
+        }
+        pass == 1 { new[++lines] = $0; if (FNR == 1) about = substr($0, 1, index($0, ":")); if (rule) chosen = 1; next }
+        pass == 2 {
+          if (mine && bare ~ /^[ \t]*url[ \t]*=/ && match(bare, /"[^"]*\/mimir\/api\/v1\/push"/)) old = substr(bare, RSTART + 1, RLENGTH - 20)
+          if (chosen == 0) rules = rules rule
+          next
+        }
+        # The comment just above a block of Telopi goes with it, and so do the empty lines below.
+        mine { if (above) kept = above - 1; above = 0; gone = 1; next }
+        part == 0 && within == "" && /^\/\// { keep[++kept] = $0; if (above == 0) above = kept; next }
+        above {
+          gone = (line ~ /^[ \t]*$/ && about && index(keep[above], about) == 1)
+          if (gone) kept = above - 1
+          above = 0
+        }
+        part == 0 && within == "" && line ~ /^[ \t]*$/ { if (gone == 0) keep[++kept] = $0; next }
+        {
+          gone = 0
+          if (part && start == 0 && seen[label]++ == 0) names = names ", " label
+          if (old && bare ~ /^[ \t]*url[ \t]*=/ && (i = index(bare, "\"" old "/"))) $0 = substr($0, 1, i) address substr($0, i + 1 + length(old))
+          keep[++kept] = $0
+          if (bare ~ /(^|[^A-Za-z0-9_.])(sys[.])?env[(][ \t]*"TELOPI_PASSWORD"[ \t]*[)]/) uses[start] = 1
+          if (bare ~ /^[ \t]*password[ \t]*=[ \t]*(sys[.])?env[(][ \t]*"TELOPI_PASSWORD"[ \t]*[)][ \t,}]*$/) right[start] = 1
+          if (mask ~ /^[ \t]*username[ \t]*=[ \t]*"[^"]*"[ \t,}]*$/) { match(mask, /"[^"]*"/); at[start] = kept; from[start] = RSTART; size[start] = RLENGTH }
+          for (i = start; i > low; i--) finish(i)
+          if (item == 0) finish(0)
+        }
+        END {
+          if (bad) { print bad > "/dev/stderr"; exit 1 }
+          for (i = 1; i <= lines; i++) {
+            if (new[i] == "discovery.relabel \"kubernetes_logs\" {") logs = 1
+            if (logs && new[i] == "}") { printf "%s", rules; logs = 0 }
+            print new[i]
+          }
+          for (i = 1; i <= kept; i++) {
+            if (keep[i] ~ /^[ \t\r]*$/) { empty = empty keep[i] "\n"; continue }
+            if (some++ == 0) { print ""; empty = "" }
+            printf "%s%s\n", empty, keep[i]; empty = ""
+          }
+          if (names) print "What you added to " file " stays: " substr(names, 3) "." > "/dev/stderr"
+          if (unsure) print "Look at " substr(unsure, 3) " there: it uses the new password, but this step could not tell where its username is, and left it. It must be " user "." > "/dev/stderr"
+          if (rules) print "The namespaces you left out of the logs stay left out." > "/dev/stderr"
+        }' pass=1 <(printf '%s' "$new") pass=2 <(printf '%s\n' "$old") pass=3 <(printf '%s\n' "$old"))" ||
+        { echo "STOPPED: your configuration was not changed. Put right what the line above names, then run this step again."; exit 1; }
+      put config.alloy "$merged"
+      configs="$copies"
+
+      IFS= read -r -d '' compose <<'COMPOSE' || true
       services:
         alloy:
           image: grafana/alloy:v1.23.0
@@ -43,6 +186,14 @@ steps:
       volumes:
         alloy-data:
       COMPOSE
+      put compose.yaml "$(printf '%s' "$compose")"
+      [ -z "$copies" ] || echo "Your files as they were before are kept here:$copies"
+      [ "$copies" = "$configs" ] || echo "compose.yaml is written anew. Did you change it? Put your lines in compose.override.yaml: Docker reads both, and this step leaves that file alone."
+      if [ -s kafka.alloy ] && ! grep -qF '"${USERNAME}"' kafka.alloy; then
+        echo 'Kafka has an Alloy of its own, which still uses another key. In kafka.alloy, change its username to ${USERNAME} before you go on.'
+      fi
+      echo "Done. Go on with the next step."
+      TELOPI
   - title: Put the password in .env
     text: >-
       In the same folder, paste your ingest key's password when this asks:
@@ -63,7 +214,16 @@ steps:
       [ -n "$TELOPI_PASSWORD" ] || { echo "STOPPED: no password came in, and nothing was changed. Run this step again and paste it."; exit 1; }
       touch .env
       chmod 600 .env
-      printf "TELOPI_PASSWORD='%s'\n" "$TELOPI_PASSWORD" > .env
+      # Other lines stay. A copy of the file as it was is kept, which only you read.
+      others="$(grep -v '^TELOPI_PASSWORD[=]' .env || true)"
+      new="${others:+$others
+      }TELOPI_PASSWORD='$TELOPI_PASSWORD'"
+      if [ -s .env ] && [ "$(cat .env)" != "$new" ]; then
+        copy=".env.before-$(date +%Y%m%d-%H%M%S)"
+        cp -p .env "$copy" || { echo "STOPPED: .env could not be copied, and nothing was changed. The error above is the reason."; exit 1; }
+        echo ".env as it was before is kept here: $copy"
+      fi
+      printf '%s\n' "$new" > .env
 
       command -v curl >/dev/null || { echo "Saved. Go on with the next step."; exit 0; }
       # Telopi says at once whether it takes this key: an empty request, and
