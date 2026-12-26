@@ -1374,20 +1374,6 @@
           "legendFormat": "{{browser_name}}"
         }
       ],
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "Page loads",
-              "Value": "Page loads"
-            }
-          }
-        }
-      ],
       "options": {
         "pieType": "donut",
         "legend": {
@@ -1438,20 +1424,6 @@
           "legendFormat": "{{browser_os}}"
         }
       ],
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "Page loads",
-              "Value": "Page loads"
-            }
-          }
-        }
-      ],
       "options": {
         "pieType": "donut",
         "legend": {
@@ -1500,20 +1472,6 @@
           "refId": "A",
           "queryType": "instant",
           "legendFormat": "{{device}}"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "Page loads",
-              "Value": "Page loads"
-            }
-          }
         }
       ],
       "options": {
