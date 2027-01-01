@@ -422,6 +422,223 @@
       }
     },
     {
+      "id": 16,
+      "type": "stat",
+      "title": "Requests that fail, by service",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "description": "The share of each service's requests that failed in the last 5 minutes, the worst 10 first. Orange from 1%, red from 5%. Click a service to see only that one. A failing service can make the ones that call it fail too.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "sort_desc(topk(10, 100 * (sum by (service) (rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\", status_code=\"STATUS_CODE_ERROR\"}[5m])) or 0 * sum by (service) (rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[5m]))) / sum by (service) (rate(traces_spanmetrics_calls_total{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[5m]))))",
+          "refId": "A",
+          "legendFormat": "{{service}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No requests in the last 5 minutes",
+          "links": [
+            {
+              "title": "Show only ${__field.labels.service}",
+              "url": "/d/telopi-services?${environment:queryparam}&var-service=${__field.labels.service:percentencode}&${__url_time_range}",
+              "targetBlank": false
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "wideLayout": false,
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "text": {
+          "titleSize": 11,
+          "valueSize": 18
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Slowest requests, by service",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "description": "95% of each service's requests in the last 5 minutes took at most this long (p95), the slowest 10 first. Orange from 1 second, red from 2. Click a service to see only that one.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gaas-mimir"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gaas-mimir"
+          },
+          "expr": "sort_desc(topk(10, histogram_quantile(0.95, sum by (service, le) (rate(traces_spanmetrics_latency_bucket{cluster=~\"$environment\", service=~\"$service\", span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[5m])))))",
+          "refId": "A",
+          "legendFormat": "{{service}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No requests in the last 5 minutes",
+          "links": [
+            {
+              "title": "Show only ${__field.labels.service}",
+              "url": "/d/telopi-services?${environment:queryparam}&var-service=${__field.labels.service:percentencode}&${__url_time_range}",
+              "targetBlank": false
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "wideLayout": false,
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "text": {
+          "titleSize": 11,
+          "valueSize": 18
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "logs",
+      "title": "Warnings and errors the services write",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "timeFrom": "1h",
+      "description": "The newest 100 lines of the last hour. Each starts with the service that wrote it. Empty means no warnings or errors, or that the logs do not arrive under the same service.name as the traces.",
+      "datasource": {
+        "type": "loki",
+        "uid": "gaas-loki"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "gaas-loki"
+          },
+          "expr": "{service_name=~\".+\", service_name=~\"$service\"} | detected_level=~\"warn|error|fatal|critical\" | deployment_environment_name=~\"$environment\" or cluster=~\"$environment\" | line_format \"{{.service_name}}: {{__line__}}\" | keep service_name, detected_level",
+          "refId": "A",
+          "queryType": "range",
+          "maxLines": 100
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false
+      }
+    },
+    {
       "id": 6,
       "type": "row",
       "title": "Services",
@@ -430,7 +647,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 5
+        "y": 21
       },
       "panels": []
     },
@@ -442,7 +659,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 6
+        "y": 22
       },
       "description": "Each service in each environment, over the dashboard's time range: requests per second, the share that failed, and the duration half, 95% and 99% of requests stayed under. Sorted by errors.",
       "datasource": {
@@ -681,7 +898,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 15
+        "y": 31
       },
       "panels": []
     },
@@ -693,7 +910,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 16
+        "y": 32
       },
       "description": "Requests per second each service served.",
       "datasource": {
@@ -761,7 +978,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 16
+        "y": 32
       },
       "description": "The share of each service's requests that failed.",
       "datasource": {
@@ -829,7 +1046,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 24
+        "y": 40
       },
       "description": "95% of each service's requests took at most this long.",
       "datasource": {
@@ -897,7 +1114,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 24
+        "y": 40
       },
       "description": "Half, 95% and 99% of all the selected services' requests took at most this long.",
       "datasource": {
@@ -990,7 +1207,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 32
+        "y": 48
       },
       "panels": []
     },
@@ -1003,7 +1220,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 33
+        "y": 49
       },
       "description": "The ten operations (span names) with the longest 95th-percentile duration, of the selected services.",
       "datasource": {
@@ -1071,7 +1288,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 33
+        "y": 49
       },
       "description": "Failed requests per second of the ten operations that fail most.",
       "datasource": {
